@@ -31,7 +31,7 @@ from router.facts import market_open_now, _schedule_cache
 from .counterfactual import record_veto, sweep as counterfactual_sweep
 from common import trendday
 from .rules import (EHState, GateVerdict, MarketState, ScannerState,
-                    lane_source_filter, catalyst_class, lane_for, trend_day_long_filter,
+                    lane_source_filter, scanner_fade_filter, catalyst_class, lane_for, trend_day_long_filter,
                     ShortContext, evaluate, evaluate_eh, evaluate_scanner)
 
 log = get_logger("c3.service")
@@ -439,6 +439,9 @@ class C3Service:
         short = await self.short_ctx(thesis, "scanner", prior_close_pct)
         verdict = evaluate_scanner(thesis, state, scfg, short)
         verdict = trend_day_long_filter(verdict, thesis, self._trend, self.tcfg)   # v0.31.0
+        move = scanner.get("move_pct")                                 # v0.31.7
+        verdict = scanner_fade_filter(
+            verdict, thesis, move if move is not None else prior_close_pct, scfg)
 
         if verdict.verdict == "VETO":
             decision_id = await write_decision(

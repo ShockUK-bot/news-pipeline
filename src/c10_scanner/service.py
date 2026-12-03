@@ -523,14 +523,23 @@ class C10Service:
             # (cached) assets-API call.
             # v0.31.0: down movers get the trend day caps on a down trend day
             dcfg = caps_cfg if (trend == "down" and m.is_down) else self.cfg
+            # v0.31.7: the early window flag reaches EVERY candidate. Before
+            # this only the down mover re-check below carried it, so up movers
+            # were emitted live from 09:45 ET (37 emissions and four losing
+            # trades, -1,442, between 2026-11-16 and 2026-12-03). A down mover
+            # still gets its borrow verdict first, so its journal row is
+            # unchanged.
+            early = in_early_window(now_et.strftime("%H:%M"), self.cfg)
+            borrow_check = m.is_down \
+                and self.cfg.get("precheck_short_availability", True)
             disp = emission_disposition(
                 score, m, dcfg,
                 emitted_this_scan=emitted,
                 emitted_today=emitted_count + emitted,
                 emitted_last_hour=emitted_hour + emitted,
-                open_scanner=open_scanner, etb_ok=None)
-            if disp is None and m.is_down \
-                    and self.cfg.get("precheck_short_availability", True):
+                open_scanner=open_scanner, etb_ok=None,
+                early=early and not borrow_check)
+            if disp is None and borrow_check:
                 disp = emission_disposition(
                     score, m, dcfg,
                     emitted_this_scan=emitted,
@@ -538,7 +547,10 @@ class C10Service:
                     emitted_last_hour=emitted_hour + emitted,
                     open_scanner=open_scanner,
                     etb_ok=await self._etb_ok(m.ticker),
-                    early=in_early_window(now_et.strftime("%H:%M"), self.cfg))
+                    early=early)
+            if disp is None and early:
+                # last line of defence: nothing is emitted before session_start_et
+                disp = ("CAPPED", "EARLY_WINDOW")
             if disp is not None:
                 status, reason = disp
                 await self._journal_candidate(m.ticker, status, reason,

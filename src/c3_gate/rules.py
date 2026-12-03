@@ -548,6 +548,26 @@ def evaluate_scanner(thesis: dict, s: ScannerState, cfg: dict,
     return GateVerdict("PASS", rule, None, numbers)
 
 
+def scanner_fade_filter(verdict: GateVerdict, thesis: dict,
+                        move_pct: Optional[float], cfg: dict) -> GateVerdict:
+    """v0.31.7: a scanner thesis AGAINST the move the scanner detected (short
+    an up mover, long a down mover) is a fade. With cfg['fade_shadow'] true a
+    fade that passed every scanner check becomes VETO SCANNER_FADE_SHADOW:
+    journaled with a counterfactual, no order. Trades with the move, existing
+    vetoes and an unknown move are untouched. Record on 2026-12-03: fades 9
+    trades, 3 winners, -1,750; with the move 55 trades, +1,551."""
+    if verdict.verdict != "PASS" or not cfg.get("fade_shadow", False):
+        return verdict
+    if move_pct is None or move_pct == 0:
+        return verdict
+    if (move_pct > 0) == (_dm(thesis.get("direction") or "up") > 0):
+        return verdict
+    numbers = dict(verdict.numbers or {})
+    numbers["shadow"] = True
+    numbers["scanner_move_pct"] = round(float(move_pct), 5)
+    return GateVerdict("VETO", verdict.rule, "SCANNER_FADE_SHADOW", numbers)
+
+
 # ---------------------------------------------------------------------------
 # v0.29.0 — catalyst classes and the dilution short lane
 # ---------------------------------------------------------------------------

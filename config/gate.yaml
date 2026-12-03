@@ -159,4 +159,9 @@ gate:
     range30_min_pos: 0.5       # last must be in upper half of last 30 min range
     parabolic_bar_ratio: 2.5   # last 5-min bar range vs avg = exhaustion print
     max_spread_bps: 40         # re-checked NOW, not trusted from detection
+    fade_shadow: true          # v0.31.7 (2026-12-03): a scanner thesis against the detected move (short an
+                               # up mover, long a down mover) that passes every check journals
+                               # GATE VETO SCANNER_FADE_SHADOW with a counterfactual and places no order.
+                               # Fades: 9 trades, 3 winners, -1,750; with the move: 55 trades, +1,551.
+                               # ROLLBACK: false (restart c3-gate).
 
