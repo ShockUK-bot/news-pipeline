@@ -164,7 +164,9 @@ gate:
                                # GATE VETO SCANNER_FADE_SHADOW with a counterfactual and places no order.
                                # Fades: 9 trades, 3 winners, -1,750; with the move: 55 trades, +1,551.
                                # ROLLBACK: false (restart c3-gate).
-    lane_shadow: true          # v0.32.0 (2026-12-03): the whole scanner lane is shadow. Every scanner thesis that
+    lane_shadow: false         # v0.32.1 (2026-12-03, Ian: put a lane back on paper): trades WITH the detected move are live
+                               # again from 10:00 ET (record: 55 trades, +1,551); fades stay shadow via fade_shadow.
+                               # true = v0.32.0 (2026-12-03): the whole scanner lane is shadow. Every scanner thesis that
                                # passes the gate journals GATE VETO SCANNER_LANE_SHADOW with a counterfactual and
                                # places no order (fades keep SCANNER_FADE_SHADOW). Two year test: no edge in the
                                # entry; live record 64 trades, -198. To trade the lane again: false, restart c3-gate.
