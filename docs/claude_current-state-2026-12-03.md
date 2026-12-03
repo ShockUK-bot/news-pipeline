@@ -4,13 +4,13 @@ Supersedes `claude_current-state-2026-11-13-evening.md`. First session since 202
 
 ## Version live
 
-`v0.32.0`. Two releases today: `v0.31.7` at 15:27 CT (`c3-gate`, `c10-scanner` restarted) and `v0.32.0` at 16:00 CT (`c3-gate` restarted, migration 024 applied). Everything else has run since the host reset of 2026-11-19 10:04 CT. Tree matches the tag.
+`v0.32.1`. Three releases today: `v0.31.7` at 15:27 CT (`c3-gate`, `c10-scanner` restarted), `v0.32.0` at 16:00 CT and `v0.32.1` at 16:05 CT (`c3-gate` restarted each time; migration 024 applied). Everything else has run since the host reset of 2026-11-19 10:04 CT. Tree matches the tag.
 
 ## Account and positions
 
 - Equity 95,661 (start 100,075, so -4.4 percent since 2026-07-14). On 2026-11-13 it was 96,937.
 - No open positions. Kill switches off, all heartbeats fresh, no failed units.
-- From v0.32.0 NO lane places orders. The scanner lane is shadow (`SCANNER_LANE_SHADOW`, fades `SCANNER_FADE_SHADOW`), as are news longs, news shorts, thesis, trend day, earnings continuation, gap fade and the early window. New: the gap up shadow journal (`journal.gap_shadow`, written by A11). See `claude_patch-notes-v0_32_0.md`.
+- What places orders from 2026-12-04: the scanner, WITH the detected move only, 10:00 to 15:15 ET (`claude_patch-notes-v0_32_1.md`). Shadow: scanner fades (`SCANNER_FADE_SHADOW`), news longs, news shorts, thesis, trend day, earnings continuation, gap fade, the early window, and the gap up journal (`journal.gap_shadow`, written by A11, `claude_patch-notes-v0_32_0.md`). The switch `scanner.lane_shadow` in `config/gate.yaml` puts the whole scanner lane in shadow if wanted.
 
 ## Performance
 
@@ -88,11 +88,33 @@ Every analyst thesis on a news item since 2026-07-15 (8,113, of which 5,653 afte
 - Illiquid names: down calls +7.68 percent at 10 sessions, 67 percent right (1,436 theses); up calls -3.08 percent. This is the same small speculative stock effect as the gap up short and is mostly not borrowable.
 - Conclusion: as prompted today, the model's direction call on news carries no information in tradeable names, intraday or over days. The next test of content should be classification only (event type and facts such as guidance raised or cut, beat or miss), with direction taken from measured base rates over a multi year history, not from the model.
 
+## Earnings test 2026-12-03 (`ops/tools/research/earn_fetch.py`, `earn_an.py`, `edgar_earn.py`, `edgar_an.py`)
+
+No model needed: Benzinga earnings headlines are structured ("Q2 Adj. EPS $0.65 Beats $0.58 Estimate, Sales ... Beat ...", "Raises FY2026 EPS Guidance from ... to ... vs ... Est") and parse exactly with regular expressions. Limit found: the Alpaca news API returns nothing before 2026-04-29, so headline facts cover seven months only.
+
+Part 1, headline facts, 2026-04-29 to 2026-12-03, 1,843 liquid events, against SPY:
+- EPS beat and sales beat, long from the reaction day close (716): +0.95 percent at 5 sessions (t 1.3), gone by 20 sessions (-0.34). From the reaction day open: -0.29 on the day.
+- Shorting misses loses at every horizon (EPS miss and sales miss, 113 events: -1.5 to -2.9 percent). Sales miss of 5 percent or more bought at the open: +2.7 percent at 3 sessions, 65 percent winners, 95 events.
+- Guidance raised or above estimate (943): +0.3 percent at 3 to 5 sessions, not significant. Guidance lowered, short: negative.
+- Nothing here is significant on daily means, and the bounce after bad results does not hold in the longer history below.
+
+Part 2, three years: 27,427 earnings 8-Ks (item 2.02) from SEC EDGAR for 2,509 names, 17,377 liquid events, sorted by the stock's own reaction on the day (close to close against SPY), entry at the reaction day close:
+- No drift after good reactions. Up 5 percent or more (3,813): +0.18 percent next day, negative from 3 sessions on, in all three years by 10 sessions except year 1 (+0.26). Top of range close and 3x volume variants are no better.
+- Bad reactions keep lagging, weakly. Down 5 percent or more, short (4,022): +0.60 percent at 10 sessions, +0.75 at 20 (t 4.1); by year at 20 sessions +1.49, +0.58, +0.27. But the baseline for ALL earnings events is -0.48 percent at 20 sessions (equal weighted liquid stocks lagged SPY), so the net is about 0.3 percent before costs and borrow. Not tradeable.
+- Buying earnings selloffs loses in years 1 and 2 and is flat in year 3; the seven month bounce in Part 1 is the recent regime.
+- Conclusion: no earnings drift worth a lane in liquid US names over three years, on the day's reaction or on the headline facts.
+
+## What has now been tested and failed (do not rebuild without new evidence)
+
+Scanner entry follow and fade, intraday (two years). Trend day rule (510 sessions). Dilution shorts. Analyst direction on news, intraday and to 10 sessions. Daily gap, big day, new high and selloff patterns to 10 sessions (three years). Gap up shorts (real, but in names that are hard to borrow; `journal.gap_shadow` is collecting point in time flags). Earnings drift by reaction and by headline facts.
+
+The one recurring real effect: small, illiquid, speculative names fall after spikes and after bad news, and are mostly not borrowable.
+
 ## Next steps
 
 1. Friday 2026-12-04: confirm no `EMITTED` scanner row before 10:00 ET, the first `SCANNER_FADE_SHADOW` or `SCANNER_LANE_SHADOW` row, and `gap_shadow` in the 15:20 CT `metrics` heartbeat.
 2. Monday 2026-12-07 before 09:30 ET: the three 23/5 data checks above.
-3. Research: multi year earnings event study with the model as classifier only (needs historical earnings headlines from the Alpaca news API and a labelled sample from the heavy slot overnight).
+3. Research direction is open; see the failed list above. Not yet tried: non price data the pipeline already ingests (insider Form 4 clusters, 13D stakes) over multi year EDGAR history, and a plain systematic portfolio (trend or momentum across liquid ETFs) with no prediction by the model.
 4. Before any lane that holds overnight goes live: catastrophe stop protection outside regular hours.
 5. Ian: Google Drive token for `backup-offsite`; UPS for the host; optional `sudo systemctl daemon-reload` to clear the systemd "changed on disk" notice.
 6. Open defects 2, 4, 7, 8, 9 above (halts feed and watchdog rule first).
