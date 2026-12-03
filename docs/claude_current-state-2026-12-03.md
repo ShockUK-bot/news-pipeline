@@ -104,9 +104,25 @@ Part 2, three years: 27,427 earnings 8-Ks (item 2.02) from SEC EDGAR for 2,509 n
 - Buying earnings selloffs loses in years 1 and 2 and is flat in year 3; the seven month bounce in Part 1 is the recent regime.
 - Conclusion: no earnings drift worth a lane in liquid US names over three years, on the day's reaction or on the headline facts.
 
+## Insider and 13D study 2026-12-03 (`ops/tools/research/insider_build.py`, `insider_an.py`, `insider_robust.py`, `edgar_13d.py`, `d13_an.py`, `d13_short.py`)
+
+Data: SEC Insider Transactions Data Sets, ten quarters (2023 Q4 to 2026 Q1; later quarters are not published yet): 30,115 Form 4 filings with open market purchases and 94,493 with sales, officers and directors only. Schedule 13D filings for 4,550 listed names from EDGAR submissions: 11,201, of which 1,992 initial. Entry at the open after the filing; holds 1 to 60 sessions.
+
+Insider purchases, long:
+- Against other small stocks they look good: small tier (previous close 2 or more, ADV20 1 to 25 million), 2,548 events, +2.27 percent at 20 sessions over the tier's own baseline, positive in all three periods. That comparison misleads: the tier baseline (trimmed, equal weighted) is -1.42 percent per 20 sessions against SPY.
+- Plain numbers, after a 0.50 percent round trip cost: against SPY +0.72 percent mean, -0.90 percent median, 46 percent winners, t -0.3 at 20 sessions; negative by 40 and 60 sessions. Against IWM +0.39 mean, -1.08 median; against IWC -0.34 mean. CEO and CFO purchases, clusters of two or three insiders, purchases over 100,000 or 500,000 dollars, and purchases after a 20 percent fall are no better. Only names under 5 dollars show a large mean (+5.5 percent, 320 events), which is where missing delisted stocks flatter the result most.
+- Liquid tier: +0.21 percent mean at 20 sessions, median -0.76. Nothing.
+- Read: insider buying carries a little relative information inside small caps and not enough to pay for owning them.
+
+Insider sales (not under a 10b5-1 plan), short: nothing in either tier (3,748 liquid events of 1 million dollars or more: -0.38 percent at 20 sessions).
+
+New 13D stakes: the opposite of the textbook. Long loses in every year: liquid tier 278 events, -5.0 percent against SPY at 20 sessions and -9.8 at 60 (t -5.3). Amendments also lag. As a short (`d13_short.py`, raw, 0.20 percent cost): +3.96 percent at 20 sessions on all names, but +0.74 percent on the 243 names that are easy to borrow today (year 1 -2.4), and about zero with any stop from 15 to 40 percent. The 28 names not easy to borrow today carry the result. Same wall as the gap up short and the dilution short. Many of these filings follow financings, spin offs and recent listings, not activist campaigns.
+
+Conclusion: no lane from insider or 13D filings.
+
 ## What has now been tested and failed (do not rebuild without new evidence)
 
-Scanner entry follow and fade, intraday (two years). Trend day rule (510 sessions). Dilution shorts. Analyst direction on news, intraday and to 10 sessions. Daily gap, big day, new high and selloff patterns to 10 sessions (three years). Gap up shorts (real, but in names that are hard to borrow; `journal.gap_shadow` is collecting point in time flags). Earnings drift by reaction and by headline facts.
+Scanner entry follow and fade, intraday (two years). Trend day rule (510 sessions). Dilution shorts. Analyst direction on news, intraday and to 10 sessions. Daily gap, big day, new high and selloff patterns to 10 sessions (three years). Gap up shorts (real, but in names that are hard to borrow; `journal.gap_shadow` is collecting point in time flags). Earnings drift by reaction and by headline facts. Insider purchases and sales (Form 4) and new 13D stakes, to 60 sessions.
 
 The one recurring real effect: small, illiquid, speculative names fall after spikes and after bad news, and are mostly not borrowable.
 
@@ -114,7 +130,7 @@ The one recurring real effect: small, illiquid, speculative names fall after spi
 
 1. Friday 2026-12-04: confirm no `EMITTED` scanner row before 10:00 ET, the first `SCANNER_FADE_SHADOW` or `SCANNER_LANE_SHADOW` row, and `gap_shadow` in the 15:20 CT `metrics` heartbeat.
 2. Monday 2026-12-07 before 09:30 ET: the three 23/5 data checks above.
-3. Research direction is open; see the failed list above. Not yet tried: non price data the pipeline already ingests (insider Form 4 clusters, 13D stakes) over multi year EDGAR history, and a plain systematic portfolio (trend or momentum across liquid ETFs) with no prediction by the model.
+3. Research direction is open; see the failed list above. Method note for any future study: report plain returns against SPY after costs with medians, never against a constructed peer baseline, and always split by the borrow flag for shorts. Not yet tried: a plain systematic portfolio (trend or momentum across liquid ETFs) with no prediction by the model; reaching the small stock decay without borrowing (for example bought puts, which needs options data and is likely expensive).
 4. Before any lane that holds overnight goes live: catastrophe stop protection outside regular hours.
 5. Ian: Google Drive token for `backup-offsite`; UPS for the host; optional `sudo systemctl daemon-reload` to clear the systemd "changed on disk" notice.
 6. Open defects 2, 4, 7, 8, 9 above (halts feed and watchdog rule first).
