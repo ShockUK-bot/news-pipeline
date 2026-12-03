@@ -355,6 +355,9 @@ async def run(args) -> dict:
         summary["guard_classified"] = len(gd)
         ro = await rollups_pass(conn, today, int(args.days), cfgv, args.dry_run)
         summary["rollups"] = len(ro)
+        from .gapshadow import gap_shadow_pass                         # v0.32.0
+        gs = await gap_shadow_pass(conn, md, now, args.dry_run)
+        summary["gap_shadow"] = gs["events"]
         if args.report:
             print(f"A11 metrics {today} (dry run)" if args.dry_run else f"A11 metrics {today}")
             print(f"  trade_metrics +{len(tm)}  scanner_cf +{len(sc)}  post_exit +{len(pe)}  guard classified +{len(gd)}")

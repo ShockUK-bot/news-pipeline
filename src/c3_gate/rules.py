@@ -568,6 +568,19 @@ def scanner_fade_filter(verdict: GateVerdict, thesis: dict,
     return GateVerdict("VETO", verdict.rule, "SCANNER_FADE_SHADOW", numbers)
 
 
+def scanner_lane_shadow(verdict: GateVerdict, cfg: dict) -> GateVerdict:
+    """v0.32.0: with cfg['lane_shadow'] true every scanner thesis that passes
+    the gate becomes VETO SCANNER_LANE_SHADOW: journaled with a counterfactual,
+    no order. Applied after scanner_fade_filter, so fades keep their own
+    label. Why: two year test found no edge in the scanner entry, and the live
+    record on 2026-12-03 was 64 trades, -198."""
+    if verdict.verdict != "PASS" or not cfg.get("lane_shadow", False):
+        return verdict
+    numbers = dict(verdict.numbers or {})
+    numbers["shadow"] = True
+    return GateVerdict("VETO", verdict.rule, "SCANNER_LANE_SHADOW", numbers)
+
+
 # ---------------------------------------------------------------------------
 # v0.29.0 — catalyst classes and the dilution short lane
 # ---------------------------------------------------------------------------
