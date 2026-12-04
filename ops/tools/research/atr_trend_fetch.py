@@ -11,7 +11,7 @@ Usage:
     atr_trend_fetch.py m30 DAILY.pkl M30_DIR [N]
         30 minute bars (split adjusted only, regular session kept) from
         2022-09-01 for the N (default 300) names with the highest mean daily
-        dollar volume over the test window, plus SPY. One file per batch, so
+        dollar volume over the test window, plus SPY. One file per name, so
         a rerun resumes.
 """
 import asyncio
@@ -21,7 +21,6 @@ import re
 import sys
 
 import httpx
-import numpy as np
 import pandas as pd
 
 BASE = "https://data.alpaca.markets"
@@ -94,26 +93,42 @@ async def m30(daily_path, folder, n):
     os.makedirs(folder, exist_ok=True)
     json.dump(syms, open(os.path.join(folder, "symbols.json"), "w"))
     print("symbols", len(syms), "least liquid mean dollar volume", f"{rank.iloc[n - 1]:,.0f}", flush=True)
-    async with httpx.AsyncClient(headers=H, timeout=90) as client:
-        for i in range(0, len(syms), 10):
-            path = os.path.join(folder, f"m30_{i:05d}.pkl")
-            if os.path.exists(path):
-                continue
-            cols = {k: [] for k in ("sym", "t", "o", "h", "l", "c")}
-            async for page in bars(client, syms[i:i + 10], "30Min", M_START, END + "T23:59:00Z"):
-                for s, bs in page.items():
-                    cols["sym"] += [s] * len(bs)
-                    cols["t"] += [b["t"] for b in bs]
-                    for k in ("o", "h", "l", "c"):
-                        cols[k] += [b[k] for b in bs]
+    # Alpaca pages by the underlying minute bars (10,000 a page, about 19 days of a liquid
+    # name whatever the timeframe), so this is about 90 pages a name. Six names at a time,
+    # no pause inside a name: about 10 requests a second against a limit of 10,000 a minute.
+    sem = asyncio.Semaphore(6)
+
+    async def one(client, sym):
+        path = os.path.join(folder, f"m30_{sym}.pkl")
+        if os.path.exists(path):
+            return
+        async with sem:
+            cols = {k: [] for k in ("t", "o", "h", "l", "c")}
+            token = None
+            while True:
+                p = {"symbols": sym, "timeframe": "30Min", "start": M_START, "end": END + "T23:59:00Z",
+                     "limit": 10000, "adjustment": "split", "feed": FEED}
+                if token:
+                    p["page_token"] = token
+                d = await get(client, f"{BASE}/v2/stocks/bars", p)
+                for b in (d.get("bars") or {}).get(sym, []):
+                    for k in cols:
+                        cols[k].append(b[k])
+                token = d.get("next_page_token")
+                if not token:
+                    break
             df = pd.DataFrame(cols)
+            df.insert(0, "sym", sym)
             df["t"] = pd.to_datetime(df["t"], utc=True)
             et = df["t"].dt.tz_convert("America/New_York")
             mins = et.dt.hour * 60 + et.dt.minute
             df = df[(mins >= 570) & (mins < 960)].copy()
             df["t"] = df["t"].dt.tz_localize(None).astype("datetime64[ns]")
             df.to_pickle(path + ".tmp"); os.replace(path + ".tmp", path)
-            print(i, len(df), flush=True)
+            print(sym, len(df), flush=True)
+
+    async with httpx.AsyncClient(headers=H, timeout=90) as client:
+        await asyncio.gather(*(one(client, s) for s in syms))
     print("done", flush=True)
 
 
