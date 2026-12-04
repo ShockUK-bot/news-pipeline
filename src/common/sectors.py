@@ -405,7 +405,8 @@ async def refresh(days: int = 7, rate_per_sec: float = 8.0, dry: bool = False) -
                 await asyncio.sleep(delay)
     try:
         from c1_ingestion.heartbeat import set_health
-        await set_health("sectors", "OK" if summary["failed"] == 0 else "WARN",
+        # v0.32.2: journal.health accepts OK, DEGRADED, DOWN only ("WARN" was rejected, heartbeat went stale)
+        await set_health("sectors", "OK" if summary["failed"] == 0 else "DEGRADED",
                          ", ".join(f"{k} {v}" for k, v in summary.items()))
     except Exception as e:                                        # noqa: BLE001
         log.warning("heartbeat failed", extra=kv(error=repr(e)[:120]))
