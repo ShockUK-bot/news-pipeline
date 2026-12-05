@@ -1,6 +1,6 @@
 # Combination search: status and how to resume
 
-Written 2026-12-05 00:25 CT, before the long run was started. Spec: `design_signal-combination-search-spec-2026-12-04.md`. Research only: nothing in `src/`, no config, no migration, no service, no orders.
+Written 2026-12-05 00:25 CT, before the long run was started. Updated 00:40 CT when the task finished. Spec: `design_signal-combination-search-spec-2026-12-04.md`. Research only: nothing in `src/`, no config, no migration, no service, no orders.
 
 ## What is in the repo (all pushed to GitHub `main`)
 
@@ -10,6 +10,7 @@ Written 2026-12-05 00:25 CT, before the long run was started. Spec: `design_sign
 | c6514bf | `ops/tools/research/signal_blocks.py`, `tests/unit/test_signal_blocks.py` |
 | e23cdfb | `ops/tools/research/atr_trend_fetch.py`: start and end dates, resumable |
 | 4372f48 | `ops/tools/research/combo_search.py`, `tests/unit/test_combo_search.py` |
+| d545223, d1332ee | Frozen finalists files (both empty) and the `near` context report mode |
 
 Unit tests: 1059 pass. Decode check: `TOTAL dots 950 missed 1 extra 4`. Grid: 5,568 rules per side.
 
@@ -38,13 +39,11 @@ Inside `long/` and `short/`:
 
 ## What is running
 
-The long side search is started straight after this note is pushed. It is detached from the session (`nohup setsid`), at lowest priority (`nice 19`), 8 runs at a time. Expected to take minutes, not hours.
+Nothing. **The task is finished** (2026-12-05 00:40 CT). Both searches ran to the end, 201 of 201 runs each. No rule passed the train filter on either side, so there are no finalists and the holdout was never computed. Review: `claude_combo-search-review-2026-12-05.md`.
 
-Check progress:
+Check that nothing is running and see the logs:
 
-    tail -3 /home/trader/research/combo/long/progress.log; ls /home/trader/research/combo/long/runs | wc -l; pgrep -af combo_search.py
-
-The count goes up to 201. `pgrep` prints nothing when no search is running.
+    tail -3 /home/trader/research/combo/long/progress.log /home/trader/research/combo/short/progress.log; pgrep -af combo_search.py
 
 ## How to resume
 
@@ -58,7 +57,7 @@ Every step is safe to repeat. The search skips runs that are already saved, and 
     .venv/bin/python ops/tools/research/combo_search.py events $D/daily.pkl $D/assets.json $D/store.pkl > $D/events.log
     # 3. search, long side (the same line restarts it after a stop)
     nohup setsid nice -n 19 .venv/bin/python ops/tools/research/combo_search.py search $D/store.pkl $D/long long 200 8 >> $D/long/nohup.log 2>&1 &
-    # 4. selection: top 20, validation, shuffle guard, finalists
+    # 4. selection: top 20, validation, shuffle guard, finalists (and `near` in place of `select`, without the file name, for the context table)
     .venv/bin/python ops/tools/research/combo_search.py select $D/store.pkl $D/long long ops/tools/research/combo_finalists_long.json > $D/long/select.txt
     # 5. freeze: commit and push ops/tools/research/combo_finalists_long.json, note the hash
     # 6. holdout, ONCE, only after step 5
@@ -72,11 +71,11 @@ Rules that must not be broken on a resume:
 * No tuning of constants and no rules added after results are seen. If the event store is rebuilt, `long/` and `short/` must be started again in new folders (the search refuses a changed store).
 * Do not build a lane, a shadow journal or anything in `src/` from this, whatever the result.
 
-## Progress list (updated as milestones are pushed)
+## Progress list
 
 * [x] Merge, blocks, fetch script, search script, event store
-* [ ] Long search
-* [ ] Long finalists frozen
-* [ ] Long holdout
-* [ ] Short search, finalists, holdout
-* [ ] Review written
+* [x] Long search (201 of 201 runs), 0 rules pass the train filter
+* [x] Long finalists frozen: none, commit d545223
+* [x] Long holdout: not computed (no finalist)
+* [x] Short search (201 of 201 runs), 0 rules pass the train filter; finalists frozen: none, commit d1332ee; holdout not computed
+* [x] Review written: `claude_combo-search-review-2026-12-05.md`
