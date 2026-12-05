@@ -19,6 +19,12 @@ Usage:
     combo_search.py select STORE.pkl OUT_DIR long|short FINALISTS.json
         spec 9.3 and 9.4: top 20 on train, confirmation on validation,
         at most 3 finalists written to FINALISTS.json (to be committed).
+    combo_search.py near STORE.pkl OUT_DIR long|short
+        context for the review when few or no rules pass 9.3 (added after the
+        long search found none; reporting only, selects nothing): how far the
+        grid is from the train filter, and the 20 rules with the best train
+        median among those with 300 train trades and a positive train mean
+        (9.3 without the t condition), with validation and random reference.
     combo_search.py holdout STORE.pkl OUT_DIR long|short FINALISTS.json
         spec 9.6. Refuses to run unless FINALISTS.json is committed and
         unchanged, and refuses to run twice.
@@ -641,6 +647,42 @@ def run_select(store_path, out_dir, side, finalists_path):
               open(os.path.join(out_dir, "select.json"), "w"), indent=1)
 
 
+def run_near(store_path, out_dir, side):
+    store = pickle.load(open(store_path, "rb"))
+    st = np.load(os.path.join(out_dir, "stats.npz"))
+    n, mean, med, t = st["tr_n"], st["tr_mean"], st["tr_med"], st["tr_t"]
+    vn, vmean, vmed, vt = st["va_n"], st["va_mean"], st["va_med"], st["va_t"]
+    label = (lambda r: rule_name(r)) if side == 1 else (lambda r: short_name(rule_name(r)))
+    q = lambda a: " ".join(f"{x:+.2f}" for x in np.nanpercentile(a, [0, 5, 25, 50, 75, 95, 100]))
+    big, vb = n >= MIN_TRAIN, vn >= MIN_VALID
+    print(f"rules {N_RULES}; with {MIN_TRAIN} train trades {int(big.sum())}; of those train mean excess above zero "
+          f"{int((big & (mean > 0)).sum())}, monthly t of {MIN_T:g} or more {int((big & (t >= MIN_T)).sum())}, both "
+          f"{int((big & (mean > 0) & (t >= MIN_T)).sum())}")
+    print("across rules with 300 train trades, lowest, 5th, 25th, 50th, 75th, 95th percentile, highest:")
+    print(f"  train mean excess percent   {q(100 * mean[big])}")
+    print(f"  train median excess percent {q(100 * med[big])}")
+    print(f"  train monthly t             {q(t[big])}")
+    print(f"rules with {MIN_VALID} validation trades {int(vb.sum())}; mean excess above zero {int((vb & (vmean > 0)).sum())}, "
+          f"median excess above zero {int((vb & (vmed > 0)).sum())}, both {int((vb & (vmean > 0) & (vmed > 0)).sum())}")
+    print(f"  valid mean excess percent   {q(100 * vmean[vb])}")
+    print(f"  valid median excess percent {q(100 * vmed[vb])}")
+    print(f"  valid monthly t             {q(vt[vb])}")
+    ids = np.flatnonzero(big & (mean > 0))
+    ids = ids[np.argsort(-med[ids], kind="stable")][:TOP_N]
+    tr = load_trades(out_dir, store)
+    if side == -1:
+        tr = tr[tr.etb]
+    index = date_index(store, "vol")
+    rows = []
+    for rank, rid in enumerate(ids, 1):
+        x = tr[tr.rid == rid]
+        a = with_reference(store, index, side, x[~x.valid], 7000 + int(rid), side == -1)
+        b = with_reference(store, index, side, x[x.valid], 8000 + int(rid), side == -1)
+        print(f"\n#{rank} rule {rid}: {label(rid)}\n  train: {fmt(a)}\n  valid: {fmt(b)}")
+        rows.append({"rank": rank, "rid": int(rid), "rule": label(rid), "train": a, "valid": b})
+    json.dump(rows, open(os.path.join(out_dir, "near.json"), "w"), indent=1)
+
+
 def run_holdout(store_path, out_dir, side, finalists_path):
     mark = os.path.join(out_dir, "holdout.json")
     if os.path.exists(mark):
@@ -708,6 +750,8 @@ if __name__ == "__main__":
                    int(sys.argv[6]) if len(sys.argv) > 6 else 8)
     elif mode == "select":
         run_select(sys.argv[2], sys.argv[3], side, sys.argv[5])
+    elif mode == "near":
+        run_near(sys.argv[2], sys.argv[3], side)
     elif mode == "holdout":
         run_holdout(sys.argv[2], sys.argv[3], side, sys.argv[5])
     else:
