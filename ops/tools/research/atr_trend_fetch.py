@@ -3,11 +3,14 @@ list; no database, no orders. Run outside market hours. One request at a
 time with a pause, well inside the Alpaca rate limit.
 
 Usage:
-    atr_trend_fetch.py daily DAILY.pkl ASSETS.json
+    atr_trend_fetch.py daily DAILY.pkl ASSETS.json [START] [END] [N]
         daily bars (split adjusted only) for every active US common stock on
-        NYSE / NASDAQ / AMEX plus SPY, from 2021-05-01 (three year test window
-        from 2023-12-01 plus more than 600 bars of warm up), and today's
-        shortable / easy_to_borrow flags.
+        NYSE / NASDAQ / AMEX plus SPY, from START (default 2021-05-01: three year
+        test window from 2023-12-01 plus more than 600 bars of warm up; the
+        combination search passes 2016-01-01), and today's
+        shortable / easy_to_borrow flags. Resumable: finished batches are
+        kept in DAILY.pkl.parts/ and a restart with the same arguments continues.
+        N limits the run to the first N names (a test).
     atr_trend_fetch.py m30 DAILY.pkl M30_DIR [N]
         30 minute bars (split adjusted only, regular session kept) from
         2022-09-01 for the N (default 300) names with the highest mean daily
@@ -61,26 +64,55 @@ async def bars(client, syms, timeframe, start, end):
             return
 
 
-async def daily(out, assets_out):
+async def daily(out, assets_out, start=D_START, end=END, limit=None):
+    """Resumable: the symbol list and every finished batch of 200 names are
+    saved in OUT.parts/, so a restart with the same arguments skips what is
+    already there. OUT is written from the parts at the end."""
+    parts = out + ".parts"
+    os.makedirs(parts, exist_ok=True)
+    plan = os.path.join(parts, "plan.json")
     async with httpx.AsyncClient(headers=H, timeout=60) as client:
-        assets = await get(client, "https://paper-api.alpaca.markets/v2/assets",
-                           {"status": "active", "asset_class": "us_equity"})
-        keep = [a for a in assets
-                if a["exchange"] in ("NYSE", "NASDAQ", "AMEX") and a["tradable"]
-                and re.fullmatch(r"[A-Z]{1,5}", a["symbol"]) and not FUND.search(a.get("name") or "")]
-        json.dump({a["symbol"]: {"shortable": a.get("shortable"), "easy_to_borrow": a.get("easy_to_borrow")}
-                   for a in keep}, open(assets_out, "w"))
-        syms = sorted({a["symbol"] for a in keep} | {"SPY"})
-        print("symbols", len(syms), flush=True)
-        rows = []
+        if os.path.exists(plan):
+            p = json.load(open(plan))
+            if (p["start"], p["end"]) != (start, end):
+                sys.exit(f"{parts} holds a fetch for {p['start']} to {p['end']}; remove it or use the same dates")
+            syms = p["syms"]
+            print("resuming, symbols", len(syms), flush=True)
+        else:
+            assets = await get(client, "https://paper-api.alpaca.markets/v2/assets",
+                               {"status": "active", "asset_class": "us_equity"})
+            keep = [a for a in assets
+                    if a["exchange"] in ("NYSE", "NASDAQ", "AMEX") and a["tradable"]
+                    and re.fullmatch(r"[A-Z]{1,5}", a["symbol"]) and not FUND.search(a.get("name") or "")]
+            json.dump({a["symbol"]: {"shortable": a.get("shortable"), "easy_to_borrow": a.get("easy_to_borrow")}
+                       for a in keep}, open(assets_out, "w"))
+            syms = sorted({a["symbol"] for a in keep})
+            if limit:
+                syms = syms[:int(limit)]
+            syms = sorted(set(syms) | {"SPY"})
+            json.dump({"start": start, "end": end, "syms": syms}, open(plan + ".tmp", "w"))
+            os.replace(plan + ".tmp", plan)
+            print("symbols", len(syms), flush=True)
+        total = 0
         for i in range(0, len(syms), 200):
-            async for page in bars(client, syms[i:i + 200], "1Day", D_START, END):
+            path = os.path.join(parts, f"part_{i:05d}.pkl")
+            if os.path.exists(path):
+                total += len(pd.read_pickle(path))
+                print(i, total, "(already saved)", flush=True)
+                continue
+            rows = []
+            async for page in bars(client, syms[i:i + 200], "1Day", start, end):
                 for s, bs in page.items():
                     rows += [(s, b["t"][:10], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in bs]
-            print(i, len(rows), flush=True)
-    df = pd.DataFrame(rows, columns=["sym", "d", "o", "h", "l", "c", "v"])
+            pd.DataFrame(rows, columns=["sym", "d", "o", "h", "l", "c", "v"]).to_pickle(path + ".tmp")
+            os.replace(path + ".tmp", path)
+            total += len(rows)
+            print(i, total, flush=True)
+    df = pd.concat([pd.read_pickle(os.path.join(parts, f"part_{i:05d}.pkl")) for i in range(0, len(syms), 200)],
+                   ignore_index=True)
     df["d"] = pd.to_datetime(df["d"])
-    df.to_pickle(out)
+    df.to_pickle(out + ".tmp")
+    os.replace(out + ".tmp", out)
     print("done", len(df), df.sym.nunique(), flush=True)
 
 
@@ -134,7 +166,7 @@ async def m30(daily_path, folder, n):
 
 if __name__ == "__main__":
     if sys.argv[1] == "daily":
-        asyncio.run(daily(sys.argv[2], sys.argv[3]))
+        asyncio.run(daily(sys.argv[2], sys.argv[3], *sys.argv[4:7]))
     elif sys.argv[1] == "m30":
         asyncio.run(m30(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 300))
     else:
