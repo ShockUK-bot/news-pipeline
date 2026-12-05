@@ -670,16 +670,23 @@ def run_near(store_path, out_dir, side):
     ids = np.flatnonzero(big & (mean > 0))
     ids = ids[np.argsort(-med[ids], kind="stable")][:TOP_N]
     tr = load_trades(out_dir, store)
-    if side == -1:
-        tr = tr[tr.etb]
     index = date_index(store, "vol")
     rows = []
     for rank, rid in enumerate(ids, 1):
         x = tr[tr.rid == rid]
+        other = None
+        if side == -1:                      # ranking and figures on easy to borrow names, the others beside them
+            x, other = x[x.etb], x[~x.etb]
         a = with_reference(store, index, side, x[~x.valid], 7000 + int(rid), side == -1)
         b = with_reference(store, index, side, x[x.valid], 8000 + int(rid), side == -1)
         print(f"\n#{rank} rule {rid}: {label(rid)}\n  train: {fmt(a)}\n  valid: {fmt(b)}")
-        rows.append({"rank": rank, "rid": int(rid), "rule": label(rid), "train": a, "valid": b})
+        row = {"rank": rank, "rid": int(rid), "rule": label(rid), "train": a, "valid": b}
+        if other is not None:
+            row["train_not_etb"] = describe(store, side, other[~other.valid])
+            row["valid_not_etb"] = describe(store, side, other[other.valid])
+            print(f"  not easy to borrow, train: {fmt(row['train_not_etb'])}\n"
+                  f"  not easy to borrow, valid: {fmt(row['valid_not_etb'])}")
+        rows.append(row)
     json.dump(rows, open(os.path.join(out_dir, "near.json"), "w"), indent=1)
 
 
