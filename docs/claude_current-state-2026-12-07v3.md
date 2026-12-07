@@ -1,4 +1,4 @@
-# Current state 2026-12-07, third note of the day (Monday, 18:35 CT, market closed)
+# Current state 2026-12-07, third note of the day (Monday, 17:30 CT, market closed)
 
 This file is the newest state note. It adds to `claude_current-state-2026-12-07v2.md`, which still holds the five research results of today, and through it to `claude_current-state-2026-12-05.md`, which holds the account, performance, defects and rollback sections. Account and performance figures were not refreshed.
 

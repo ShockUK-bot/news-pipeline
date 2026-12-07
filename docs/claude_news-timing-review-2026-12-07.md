@@ -1,6 +1,6 @@
 # Movers and news timing (study M) and scorecard (study S): review, 2026-12-07
 
-Spec: `design_news-timing-and-scorecard-spec-2026-12-07.md`. Script `ops/tools/research/newsm.py`, tests `tests/unit/test_newsm.py`, results in `/home/trader/research/newsm/`. Research only: SELECT on a read only connection, price files on disk, 35 small requests to the Alpaca news API for the feed check. Nothing in `src/` or `config/`, no migration, no service touched, no order, no model call. Run on 2026-12-07 between 17:15 and 18:30 CT, detached, lowest priority.
+Spec: `design_news-timing-and-scorecard-spec-2026-12-07.md`. Script `ops/tools/research/newsm.py`, tests `tests/unit/test_newsm.py`, results in `/home/trader/research/newsm/`. Research only: SELECT on a read only connection, price files on disk, 35 small requests to the Alpaca news API for the feed check. Nothing in `src/` or `config/`, no migration, no service touched, no order, no model call. Run on 2026-12-07 between 17:15 and 17:27 CT (the build itself took about one minute), detached, lowest priority.
 
 ## Read this first: the news feed changed supplier on 2026-10-21
 
