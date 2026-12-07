@@ -1,13 +1,56 @@
-# Signal combination search on 4 hour bars: review 2026-12-07
+# Signal combination search on 4 hour bars, analyses A and B: review 2026-12-07
 
 Follow on to `docs/claude_combo-search-review-2026-12-05.md`, requested by Ian on 2026-12-07. The search of `docs/design_signal-combination-search-spec-2026-12-04.md` sections 6 to 9, run on 4 hour bars. Research only: nothing in `src/`, no lane, no shadow journal, no config change, no migration, no service restart, no orders. Ian allowed the fetch and the search to run during the market session of 2026-12-07; no rate limit error appeared in the live services.
 
 ## Verdict against spec 9.6
 
-* **Long side: FAIL.** No finalist exists. Not one of the 5,568 rules passes the train filter of spec 9.3, so nothing went to validation and the holdout was not computed.
-* **Short side: FAIL.** No finalist exists. Eight rules pass the train filter on easy to borrow names; all eight fail validation (spec 9.4) with a typical trade 1.7 to 2.0 percent behind SPY. The holdout was not computed.
+Two analyses were run, each with its own train filter, its own 200 shuffled runs, its own finalists file and its own freeze commit.
 
-The 4 hour chart gives the same answer as the daily chart. Agreement between these blocks does not select better trades than chance on volatile liquid stocks.
+| | Analysis A (standard) | Analysis B (deep pullback) |
+|---|---|---|
+| Long side | **FAIL**, no finalist | **FAIL**, no finalist |
+| Short side, easy to borrow | **FAIL**, no finalist | **FAIL**, no finalist |
+
+No finalist exists in either analysis on either side, so the holdout from 2025-01-01 was not computed for any rule and is still untouched.
+
+The 4 hour chart gives the same answer as the daily chart, and asking for a deeper pullback does not change it: the typical trade is 1.5 to 2 percent behind SPY in both analyses, and the trades that remain after the deeper filter are no better than the ones it removes.
+
+## Summary, A beside B
+
+Analysis A is the seven events of spec 6.1. Analysis B replaces the Stretch group with one event, `mr_dot_deep`: a neutral mean reversion dot (suppression 30) whose line value on the dot bar is at or below -1.5 (short side: a sell dot at or above +1.5). The value 1.5 was fixed in the task and no other value was tried. Of 311,635 neutral buy dots in the store 78,182 are deep (25 percent); of 326,613 sell dots 91,602 (28 percent).
+
+**Order of events, stated plainly:** Analysis A was run, frozen and reported first. The definition of Analysis B reached me after that. B was fixed in full by the task text before any B result existed, and nothing in B was adjusted afterwards, but it was not fixed before A's results were known.
+
+Excess over SPY after costs, percent. Short side figures are for easy to borrow names.
+
+| | A long | B long | A short | B short |
+|---|---|---|---|---|
+| Rules searched | 5,568 | 896 | 5,568 | 896 |
+| Minimum trades, train and validation | 300, 100 | 150, 50 | 300, 100 | 150, 50 |
+| Rules with the minimum train trades | 5,430 | 880 | 5,510 | 880 |
+| of those, train mean excess above zero | 380 | 42 | 1,879 | 423 |
+| of those, train monthly t of 2 or more | 0 | 0 | 8 | 0 |
+| **Passing the train filter (9.3)** | **0** | **0** | **8** | **0** |
+| Highest train monthly t | +1.55 | +1.41 | +2.56 | +1.34 |
+| Train median excess, best and middle rule | -1.53, -2.01 | -1.56, -2.07 | -0.51, -1.52 | -1.10, -1.51 |
+| Train mean excess, best and middle rule | +0.37, -0.22 | +0.87, -0.23 | +1.93, -0.05 | +1.47, -0.02 |
+| Rules with the minimum validation trades | 5,510 | 896 | 5,542 | 896 |
+| of those, validation mean above zero | 20 | 146 | 624 | 250 |
+| of those, validation median above zero | 0 | 0 | 0 | 0 |
+| Validation median excess, best and middle rule | -1.48, -2.21 | -0.31, -2.21 | -0.17, -1.71 | -0.14, -1.72 |
+| Surviving validation (9.4) | none to test | none to test | 0 of 8 | none to test |
+| Shuffled runs (of 200) with a rule passing the train filter | 2 | 1 | 6 | 2 |
+| Best validation median over all rules, shuffled runs: 5th, middle, 95th, highest | -1.51, -1.28, -0.89, -0.48 | -1.57, -1.24, -0.58, +0.29 | -1.31, -1.05, -0.64, -0.05 | -1.35, -1.05, -0.27, +0.46 |
+| The same figure, real run | -1.48 | -0.31 | -0.17 | -0.14 |
+| Shuffled runs that did as well or better | 185 | 4 | 3 | 5 |
+| Finalists | none | none | none | none |
+| Freeze commit | `3c4c24e` | `b40de96` | `392f7d6` | `b40de96` |
+| Holdout | not computed | not computed | not computed | not computed |
+| **Verdict against 9.6** | **FAIL** | **FAIL** | **FAIL** | **FAIL** |
+
+How to read the last block. Spec 9.5 compares the best validation median among each run's train top 20. With no rule passing the train filter that figure does not exist, so the table shows the best validation median over all rules as a substitute. In B long, A short and B short the real run sits in the top 3 percent of the shuffled runs on that substitute. This is not a pass and not a lead: in every case the figure is still below zero, it belongs to one rule at or near the minimum trade count that train did not select (train median -1.6 to -2.4 percent, train t below 0.5), and with 896 or 5,568 rules the best of them is expected to look good by chance on a few dozen trades. Details in sections 5.4 and 8.
+
+Sections 1 to 7 describe the common set up and Analysis A in full. Section 8 is Analysis B, section 9 the comparison of A and B on the same rule shapes, section 10 the reference rule from the TSLA example.
 
 ## 1. What changed against the daily search
 
@@ -45,7 +88,7 @@ Readings fixed before any result: a signal on the day's last bar fills at the ne
 * Data check: for four names (OGEN, OPNW, SITM, VIVS) the daily close and the last 4 hour close disagree on more than 2 percent of days, which points to a split adjustment difference between the two fetches. They were kept; only their 5 dollar price test is affected.
 * No entry on or after 2025-01-01 was computed, printed or plotted for any rule, on either side.
 
-## 4. Long side
+## 4. Analysis A, long side
 
 Real run: 137.8 million rule and trade pairs.
 
@@ -104,17 +147,9 @@ Reading the table:
 * Every rule is worse than random entries on the median (random about -0.5), in both periods. On the mean no row is distinguishable from random.
 * The trades are short: the ATR flip exit closes them after about 11 bars.
 
-### 4.3 The rule from the TSLA example
+### 4.3 The rule from the TSLA example is not in this grid
 
-The task quoted TSLA alone: an ATR buy with a mean reversion buy dot in the prior 20 bars, sold at the next ATR sell, 16 trades with a median of +9.0 percent. The nearest rules in the grid, on the whole universe:
-
-| Rule | Train n | Train mean | Train median | Train t | Valid n | Valid mean | Valid median | Valid t |
-|---|---|---|---|---|---|---|---|---|
-| `mr_dot_n30+atr_up; 2 of 2 in 20; exit atr; stop off` | 22,093 | -0.16 | -1.67 | +0.4 | 12,162 | -0.27 | -1.88 | -0.7 |
-| `mr_dot_a0+atr_up; 2 of 2 in 20; exit atr; stop off` | 27,535 | -0.09 | -1.65 | +0.6 | 15,320 | -0.30 | -1.89 | -1.0 |
-| `mr_dot_n30+atr_up; 2 of 2 in 40; exit atr; stop off` | 30,497 | -0.06 | -1.60 | +0.6 | 17,255 | -0.25 | -1.84 | -0.9 |
-
-**These are not the same trades as the TSLA example, and this matters.** The grid of spec 6.1 uses the raw ATR flip with no wait. On TSLA alone before 2025 the first rule gives 96 trades with a median return of -1.5 percent. The example has 16 trades in three and a half years, so it most likely uses the indicator's displayed Buy and Sell signals (the wait of 20 bars between signals), which hold for weeks. That variant is not in the grid and I did not add it, because no rule may be added after results are seen. The ATR signal with the wait, on 4 hour bars, without the dot condition, was tested in `claude_atr-trend-review-2026-12-04.md` on 300 names picked with hindsight (+0.61 percent mean excess, equal to those names at random). If Ian wants the example itself tested, it is one rule and should be specified by the design chat with its pass mark before it is run; the bars for 2,959 names are now on disk and the 2025 holdout is untouched.
+The task quoted TSLA alone: an ATR buy with a mean reversion buy dot in the prior 20 bars, sold at the next ATR sell, 16 trades with a median of +9.0 percent. The nearest rule in the grid is `mr_dot_n30+atr_up; 2 of 2 in 20; exit atr; stop off`: 22,093 train trades with a median excess of -1.67 percent and 12,162 validation trades with -1.88. Those are not the same trades. The grid of spec 6.1 uses the raw ATR flip with no wait, which trades often and exits after about 11 bars; the example uses the indicator's displayed Buy and Sell signals (a wait of 20 bars between signals), which hold for weeks. The example itself is reported in section 10, for reference only.
 
 ### 4.4 Shuffled data (spec 9.5), 200 runs
 
@@ -126,7 +161,7 @@ The task quoted TSLA alone: an ATR buy with a mean reversion buy dot in the prio
 * Finalists: none. Frozen in commit `3c4c24ec4ad6d97efb129b8b648b98a3a5f9b65b` (`ops/tools/research/combo4h_finalists_long.json`, empty list).
 * Holdout: not computed. **Verdict against 9.6: FAIL (no finalist).**
 
-## 5. Short side
+## 5. Analysis A, short side
 
 Mirror image events. Selection on easy to borrow names, today's flag. Real run: 136.3 million rule and trade pairs.
 
@@ -222,12 +257,162 @@ The usual picture: a positive mean only in names that cannot be borrowed, and ev
 
 * Names listed today only: no delisted names. No dividends, no borrow fees. The borrow flag is today's.
 * 4 hour bars from Alpaca 30 minute bars; the last bar closes on the last print before 16:00 ET, not on the closing auction. The comparison with the exports shows the effect is small.
-* The adaptive trend block is approximate (spec 2.6). The vendor's confirmed triangles and the ATR Deviation mode are not decoded and not used. The ATR wait filter (the displayed Buy and Sell signals) is not part of this grid; see 4.3.
-* The train and validation periods overlap those of the daily search and the blocks are the same, so this is a second look at one family, not independent evidence. It agrees with the first.
-* The holdout from 2025-01-01 is untouched and remains available. It must not be used to look at these rules.
+* The adaptive trend block is approximate (spec 2.6). The vendor's confirmed triangles and the ATR Deviation mode are not decoded and not used. The ATR wait filter (the displayed Buy and Sell signals) is not part of either grid; it appears only in the reference rule of section 10.
+* The train and validation periods overlap those of the daily search and the blocks are the same, so this is a further look at one family, not independent evidence. Analysis B was defined after Analysis A's results were known.
+* The holdout from 2025-01-01 is untouched and remains available. It must not be used to look at these rules. The one exception in this document is TSLA alone in section 10, where the design chat had already computed the same figures to December 2026.
 
 ## 7. How it was run
 
-* 2026-12-07, CT: fetch 09:42 to 11:58 (2,960 files, 3.9 GB), store 12:00, long search 12:01 to 12:24, short search 12:24 to 12:48, 201 runs each, detached at lowest priority.
-* Commits on `main`: 57cc87d (fetch mode, 4 hour blocks and store, tests), f8f8e3c (early close days, status note), 3c4c24e (long freeze), 392f7d6 (short freeze).
-* Results outside the repo: `/home/trader/research/combo4h/` (`m30/`, `store.pkl`, `long/`, `short/`). How to reproduce: `docs/claude_combo-search-4h-status.md`.
+* 2026-12-07, CT: fetch 09:42 to 11:58 (2,960 files, 3.9 GB), store 12:00, A long search 12:01 to 12:24, A short search 12:24 to 12:48, B store 12:53, B long search 12:54 to 12:57, B short search 12:55 to 12:58; 201 runs each, detached at lowest priority.
+* Commits on `main`: 57cc87d (fetch mode, 4 hour blocks and store, tests), f8f8e3c (early close days, status note), 3c4c24e (A long freeze), 392f7d6 (A short freeze), 9d02ca5 (Analysis B and the reference rule, tests), b40de96 (B long and short freeze).
+* Results outside the repo: `/home/trader/research/combo4h/` (`m30/`, `store.pkl`, `long/`, `short/` for A; `store_b.pkl`, `b_long/`, `b_short/` for B; `atrdot.txt`). How to reproduce: `docs/claude_combo-search-4h-status.md`.
+* Whole unit suite after Analysis B: 1,078 pass.
+
+## 8. Analysis B (deep pullback)
+
+896 rules per side: `mr_dot_deep` with one, two or three of the four Turn events (28 entry sets with a count), 4 windows, 4 exits, stop on or off. Minimum counts 150 train and 50 validation trades, as the task set them; no halving for short history was needed. Real runs: 18.3 million rule and trade pairs long, 18.0 million short.
+
+### 8.1 Long side
+
+Train filter: 880 rules have 150 train trades, 42 of them a mean excess above zero, **none a monthly t of 2 or more** (highest 1.41). Across those 880 rules:
+
+| | Lowest | 5th | 25th | Middle | 75th | 95th | Highest |
+|---|---|---|---|---|---|---|---|
+| Train mean excess | -1.54 | -0.79 | -0.45 | -0.23 | -0.14 | -0.00 | +0.87 |
+| Train median excess | -3.41 | -2.83 | -2.50 | -2.07 | -1.88 | -1.62 | -1.56 |
+| Train monthly t | -1.49 | -0.86 | -0.32 | -0.13 | +0.34 | +1.00 | +1.41 |
+| Validation mean excess (896 rules) | -0.76 | -0.62 | -0.49 | -0.39 | -0.24 | +1.49 | +2.79 |
+| Validation median excess | -3.12 | -2.90 | -2.58 | -2.21 | -1.92 | -1.60 | -0.31 |
+| Validation monthly t | -2.48 | -2.25 | -1.92 | -1.53 | -0.44 | +1.42 | +2.12 |
+
+No rule has a median excess above zero in train or in validation. The ten rules nearest to passing (150 train trades, train mean above zero, ranked by train median; context only):
+
+| # | Rule | Train n | Train mean | Train median | Train t | Train random mean, median | Valid n | Valid mean | Valid median | Valid t | Valid random mean, median |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `mr_dot_deep+atr_up+tm_tight_up+tm_loose_up; 2 of 4 in 40; exit atr; stop off` | 42,099 | +0.04 | -1.57 | +0.2 | -0.09, -0.47 | 24,073 | -0.24 | -1.83 | -1.4 | -0.21, -0.57 |
+| 2 | `mr_dot_deep+atr_up+tm_tight_up+ad_up; 2 of 4 in 40; exit atr; stop off` | 42,207 | +0.03 | -1.57 | +0.2 | -0.09, -0.46 | 24,150 | -0.24 | -1.81 | -1.4 | -0.21, -0.58 |
+| 3 | `mr_dot_deep+atr_up+tm_tight_up+tm_loose_up; 2 of 4 in 40; exit atr; stop on` | 42,099 | +0.04 | -1.57 | +0.2 | -0.07, -0.45 | 24,073 | -0.24 | -1.83 | -1.4 | -0.22, -0.57 |
+| 4 | `mr_dot_deep+atr_up+tm_tight_up+ad_up; 2 of 4 in 40; exit atr; stop on` | 42,207 | +0.03 | -1.57 | +0.2 | -0.06, -0.46 | 24,150 | -0.24 | -1.81 | -1.4 | -0.21, -0.57 |
+| 5 | `mr_dot_deep+atr_up+tm_loose_up; 2 of 3 in 40; exit atr; stop off` | 36,679 | +0.04 | -1.57 | +0.3 | -0.07, -0.46 | 21,027 | -0.25 | -1.85 | -1.5 | -0.23, -0.58 |
+| 6 | `mr_dot_deep+atr_up+tm_loose_up; 2 of 3 in 40; exit atr; stop on` | 36,679 | +0.04 | -1.57 | +0.3 | -0.10, -0.46 | 21,027 | -0.25 | -1.85 | -1.5 | -0.23, -0.58 |
+| 7 | `mr_dot_deep+atr_up+tm_tight_up; 2 of 3 in 40; exit atr; stop off` | 41,845 | +0.04 | -1.57 | +0.2 | -0.08, -0.47 | 23,921 | -0.24 | -1.82 | -1.4 | -0.20, -0.56 |
+| 8 | `mr_dot_deep+atr_up+tm_tight_up; 2 of 3 in 40; exit atr; stop on` | 41,845 | +0.04 | -1.57 | +0.2 | -0.09, -0.46 | 23,921 | -0.24 | -1.82 | -1.4 | -0.24, -0.58 |
+| 9 | `mr_dot_deep+atr_up+ad_up; 2 of 3 in 40; exit atr; stop off` | 37,595 | +0.02 | -1.57 | +0.2 | -0.09, -0.47 | 21,931 | -0.25 | -1.80 | -1.4 | -0.23, -0.60 |
+| 10 | `mr_dot_deep+atr_up+ad_up; 2 of 3 in 40; exit atr; stop on` | 37,595 | +0.02 | -1.57 | +0.2 | -0.08, -0.45 | 21,931 | -0.25 | -1.80 | -1.4 | -0.22, -0.59 |
+
+Shuffled runs: 199 of 200 had no rule passing the train filter, the same as the real run. Best validation median over all rules: real -0.31, shuffled middle -1.24, 95th percentile -0.58, highest +0.29; 4 shuffled runs did as well or better. The real figure belongs to `mr_dot_deep+tm_loose_up+ad_up; 3 of 3 in 6; exit atr; stop off`: 85 validation trades, mean +1.35, median -0.31, against 155 train trades with mean -0.95, median -2.40 and t -0.4. A rule that loses in train and has a negative median in validation on 85 trades is noise.
+
+Finalists: none, frozen in commit `b40de9688d2a0f86588037e04506513b4b81535e` (`ops/tools/research/combo4h_b_finalists_long.json`). Holdout not computed. **Verdict against 9.6: FAIL (no finalist).**
+
+### 8.2 Short side
+
+Train filter, easy to borrow: 880 rules have 150 train trades, 423 of them a mean excess above zero, **none a monthly t of 2 or more** (highest 1.34). Across those 880 rules:
+
+| | Lowest | 5th | 25th | Middle | 75th | 95th | Highest |
+|---|---|---|---|---|---|---|---|
+| Train mean excess | -0.26 | -0.20 | -0.15 | -0.02 | +0.46 | +0.84 | +1.47 |
+| Train median excess | -2.49 | -2.02 | -1.76 | -1.51 | -1.34 | -1.19 | -1.10 |
+| Train monthly t | -1.70 | -1.42 | -1.21 | -0.82 | -0.07 | +0.65 | +1.34 |
+| Validation mean excess (896 rules) | -0.97 | -0.42 | -0.28 | -0.20 | +0.04 | +0.60 | +0.86 |
+| Validation median excess | -2.60 | -2.28 | -2.08 | -1.72 | -1.56 | -1.43 | -0.14 |
+| Validation monthly t | -2.21 | -1.98 | -1.81 | -0.81 | +0.16 | +0.59 | +1.06 |
+
+No rule has a median excess above zero in train or in validation. The ten rules nearest to passing (context only):
+
+| # | Rule | Train n | Train mean | Train median | Train t | Train random mean, median | Valid n | Valid mean | Valid median | Valid t | Valid random mean, median |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `mr_dot_deep+tm_tight_down+ad_down; 3 of 3 in 40; exit atr; stop off` | 8,940 | +0.25 | -1.10 | +0.9 | -0.02, -0.10 | 6,015 | -0.07 | -1.48 | -0.5 | -0.12, -0.10 |
+| 2 | `mr_dot_deep+atr_down+tm_tight_down+ad_down; 4 of 4 in 40; exit atr; stop off` | 8,940 | +0.25 | -1.10 | +0.9 | -0.01, -0.12 | 6,014 | -0.07 | -1.49 | -0.5 | -0.10, -0.13 |
+| 3 | `mr_dot_deep+tm_tight_down+ad_down; 3 of 3 in 40; exit atr; stop on` | 8,940 | +0.25 | -1.10 | +0.9 | -0.03, -0.13 | 6,015 | -0.06 | -1.49 | -0.5 | -0.17, -0.09 |
+| 4 | `mr_dot_deep+atr_down+tm_tight_down+ad_down; 4 of 4 in 40; exit atr; stop on` | 8,940 | +0.25 | -1.10 | +0.9 | +0.01, -0.10 | 6,014 | -0.07 | -1.49 | -0.5 | -0.06, -0.09 |
+| 5 | `mr_dot_deep+ad_down; 2 of 2 in 40; exit atr; stop off` | 9,146 | +0.26 | -1.11 | +1.0 | -0.03, -0.14 | 6,192 | -0.08 | -1.48 | -0.5 | -0.21, -0.13 |
+| 6 | `mr_dot_deep+atr_down+ad_down; 3 of 3 in 40; exit atr; stop off` | 9,146 | +0.26 | -1.11 | +1.0 | -0.01, -0.11 | 6,191 | -0.08 | -1.48 | -0.5 | -0.13, -0.12 |
+| 7 | `mr_dot_deep+ad_down; 2 of 2 in 40; exit atr; stop on` | 9,146 | +0.26 | -1.11 | +1.0 | -0.01, -0.10 | 6,192 | -0.08 | -1.48 | -0.5 | -0.14, -0.13 |
+| 8 | `mr_dot_deep+atr_down+ad_down; 3 of 3 in 40; exit atr; stop on` | 9,146 | +0.26 | -1.11 | +1.0 | -0.02, -0.10 | 6,191 | -0.08 | -1.48 | -0.5 | -0.08, -0.11 |
+| 9 | `mr_dot_deep+atr_down; 2 of 2 in 40; exit atr; stop off` | 12,694 | +0.21 | -1.13 | +1.3 | -0.02, -0.08 | 8,392 | -0.03 | -1.41 | -0.4 | -0.08, -0.09 |
+| 10 | `mr_dot_deep+tm_tight_down; 2 of 2 in 40; exit atr; stop off` | 11,200 | +0.21 | -1.13 | +1.3 | -0.05, -0.12 | 7,380 | -0.08 | -1.48 | -0.6 | -0.07, -0.05 |
+
+Shuffled runs: 198 of 200 had no rule passing the train filter; the real run had none. Best validation median over all rules: real -0.14, shuffled middle -1.05, 95th percentile -0.27, highest +0.46; 5 shuffled runs did as well or better. The real figure belongs to `mr_dot_deep+atr_down+tm_loose_down; 3 of 3 in 6; exit tm_tight; stop off`: 111 validation trades, mean +0.52, median -0.14, t -0.2, against 189 train trades with median -1.82 and t +0.3.
+
+Finalists: none, frozen in the same commit `b40de96` (`ops/tools/research/combo4h_b_finalists_short.json`). Holdout not computed. **Verdict against 9.6: FAIL (no finalist).**
+
+## 9. A against B on the same rule shapes
+
+The same 896 shapes in both analyses: in A the Stretch event is the neutral dot `mr_dot_n30` alone, in B it is `mr_dot_deep`; Turn events, count, window, exit and stop are identical. Percent excess over SPY after costs. "Per name and year" is trades per rule, per name with an eligible bar in the period, per year. "Against" is the share of trades that moved more than 15 percent against the position before the exit.
+
+All 896 shapes pooled:
+
+| | Trades per name and year | Mean excess | Median excess | Worst trade | Against |
+|---|---|---|---|---|---|
+| Long, train, A | 1.99 | -0.16 | -1.98 | -95 | 1.9 |
+| Long, train, B | 1.46 | -0.19 | -1.99 | -95 | 2.0 |
+| Long, validation, A | 2.84 | -0.42 | -2.20 | -95 | 2.1 |
+| Long, validation, B | 2.06 | -0.41 | -2.19 | -95 | 2.1 |
+| Short, train, A | 2.19 | -0.11 | -1.54 | -206 | 2.6 |
+| Short, train, B | 1.60 | -0.08 | -1.53 | -206 | 2.7 |
+| Short, validation, A | 3.08 | -0.24 | -1.68 | -235 | 3.3 |
+| Short, validation, B | 2.28 | -0.21 | -1.69 | -235 | 3.4 |
+
+The pooled count falls by only a quarter because many shapes need 2 of 3 or 2 of 4 events and are satisfied by Turn events alone. The shapes where the dot is required show the real cut. Dot plus one Turn event, both inside 20 bars, exit on the ATR flip, stop off:
+
+| Long side | Period | A per name and year | B per name and year | A mean | B mean | A median | B median | A worst | B worst | A against | B against |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| dot + `atr_up` | train | 2.50 | 0.83 | -0.16 | -0.16 | -1.67 | -1.65 | -95 | -95 | 1.6 | 2.1 |
+| dot + `atr_up` | validation | 3.30 | 0.91 | -0.27 | -0.25 | -1.88 | -1.95 | -81 | -62 | 1.5 | 1.1 |
+| dot + `tm_tight_up` | train | 1.98 | 0.54 | -0.27 | -0.54 | -1.76 | -1.88 | -95 | -95 | 1.3 | 1.3 |
+| dot + `tm_tight_up` | validation | 2.75 | 0.64 | -0.35 | -0.35 | -1.88 | -1.88 | -81 | -42 | 1.5 | 1.0 |
+| dot + `tm_loose_up` | train | 1.47 | 0.31 | -0.19 | -0.45 | -1.72 | -1.81 | -95 | -95 | 1.2 | 1.1 |
+| dot + `tm_loose_up` | validation | 2.10 | 0.39 | -0.42 | -0.26 | -1.90 | -1.63 | -65 | -35 | 1.7 | 1.0 |
+| dot + `ad_up` | train | 1.83 | 0.52 | -0.26 | -0.49 | -1.72 | -1.75 | -95 | -95 | 1.3 | 1.5 |
+| dot + `ad_up` | validation | 2.56 | 0.62 | -0.36 | -0.36 | -1.87 | -1.90 | -81 | -62 | 1.6 | 0.9 |
+
+| Short side, easy to borrow | Period | A per name and year | B per name and year | A mean | B mean | A median | B median | A worst | B worst | A against | B against |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| dot + `atr_down` | train | 2.93 | 0.99 | -0.02 | +0.18 | -1.27 | -1.13 | -154 | -154 | 1.8 | 2.2 |
+| dot + `atr_down` | validation | 4.17 | 1.57 | -0.14 | -0.11 | -1.42 | -1.48 | -83 | -59 | 2.2 | 2.5 |
+| dot + `tm_tight_down` | train | 2.29 | 0.64 | -0.05 | +0.13 | -1.31 | -1.18 | -154 | -154 | 1.7 | 2.0 |
+| dot + `tm_tight_down` | validation | 3.20 | 0.99 | -0.18 | -0.05 | -1.51 | -1.54 | -88 | -41 | 2.2 | 2.7 |
+| dot + `tm_loose_down` | train | 1.67 | 0.38 | -0.06 | +0.27 | -1.35 | -1.19 | -184 | -184 | 1.7 | 2.0 |
+| dot + `tm_loose_down` | validation | 2.31 | 0.56 | -0.25 | +0.10 | -1.58 | -1.49 | -88 | -42 | 2.3 | 3.0 |
+| dot + `ad_down` | train | 1.87 | 0.46 | -0.07 | +0.23 | -1.33 | -1.21 | -154 | -154 | 1.7 | 1.9 |
+| dot + `ad_down` | validation | 2.70 | 0.74 | -0.24 | -0.06 | -1.51 | -1.56 | -86 | -41 | 2.2 | 2.8 |
+
+Reading the comparison:
+
+* The deep dot does what it was meant to do to the count: a quarter to a third as many trades, under one a year per name.
+* It does nothing for the result. Median excess is the same in A and B to within a few hundredths of a percent pooled, and within about 0.3 either way shape by shape. Means move by a few tenths in both directions with no pattern across train and validation; the short side means that turn slightly positive in train (+0.13 to +0.27) are back at about zero in validation with medians of -1.5.
+* Risk is not lower. The share of trades more than 15 percent against the position is about the same, and the worst trade in train is the same trade. The smaller worst trades of B in validation come with a third of the trades.
+
+A deeper stretch before the turn selects fewer trades of the same quality.
+
+## 10. Reference only: the rule of the TSLA example
+
+Selects nothing and belongs to neither grid. Rule: the ATR model's displayed Buy signal (wait of 20 bars) with a neutral buy dot on one of the 20 bars up to and including the signal bar; entry at the next bar's open; exit at the open after the next displayed Sell signal. A uses any neutral dot, B a deep dot.
+
+**The reading reproduces the design chat's figures.** On the vendor's own signals in the two export files, July 2023 to December 2026, closed trades: A 16 trades with a median of +9.0 percent, B 7 trades with a median of +8.6 (a unit test pins both). On our own bars and our own signals over the same window: A 17 closed trades, median +8.5 before costs (median against SPY +5.5); B 7 closed trades, median +8.5 (against SPY +6.5).
+
+On the volatile universe (2,768 names, point in time, entries before 2025-01-01, a trade still open at the end marked at the last close), percent after costs:
+
+| | Trades | Return mean | Return median | Excess mean | Excess median | Winners | Monthly t | Hold in bars | Worst | Against | Random excess mean, median |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A, train | 7,824 | +1.00 | +1.06 | -0.29 | -0.16 | 54 | +0.4 | 56 | -92 | 30 | -0.31, -0.94 |
+| A, validation | 4,892 | +1.77 | +1.66 | -0.91 | -0.42 | 55 | -0.9 | 63 | -99 | 32 | -0.71, -1.40 |
+| B, train | 2,758 | +0.91 | +0.88 | -0.25 | -0.23 | 53 | +0.8 | 55 | -92 | 31 | -0.43, -0.95 |
+| B, validation | 1,462 | +1.58 | +1.54 | -1.25 | -0.70 | 55 | -1.3 | 63 | -82 | 32 | -0.99, -1.86 |
+
+TSLA alone, same rule, bars where TSLA was in the volatile third, entries before 2025-01-01:
+
+| | Trades | Return mean | Return median | Excess mean | Excess median | Winners | Worst |
+|---|---|---|---|---|---|---|---|
+| A, train (2017-03 to 2022-05) | 22 | +10.59 | +8.69 | +6.94 | +6.26 | 73 | -13 |
+| A, validation (2022-05 to 2024) | 13 | +20.34 | +9.68 | +17.09 | +8.26 | 85 | -6 |
+| B, train | 6 | +7.03 | +4.36 | +2.90 | +2.93 | 50 | -9 |
+| B, validation | 7 | +22.61 | +9.68 | +18.52 | +6.53 | 71 | -6 |
+
+Reading it:
+
+* The TSLA result is real for TSLA and it is long standing: +6 to +8 percent a trade against SPY in both periods. TSLA rose many times over in these years, with deep pullbacks that recovered, which is the one kind of stock this rule is built for.
+* On 2,768 names it does not carry over. The typical trade makes about +1 to +1.7 percent in about six weeks and lags SPY by 0.2 to 0.7 percent; the mean lags SPY by 0.3 to 1.3 percent and is no better than random entries held as long (monthly t between -1.3 and +0.8). A third of the trades go more than 15 percent against the position before the exit.
+* One thing is better than random: the median. Random entries of the same length have a median excess of -0.9 to -1.9, the rule -0.2 to -0.7. That is the trailing band cutting the left tail, as seen in the ATR review of 2026-12-04. It narrows the loss against SPY; it does not turn it into a gain.
+* The deep dot (B) is not better than the standard dot (A) on the wide universe either: a third of the trades, slightly worse excess in validation.
+* This table is context. It was not a preregistered test with a pass mark and it selects nothing.

@@ -44,11 +44,24 @@ Every step is safe to repeat.
 
 The rules of the daily status note stand: the search never reads an entry on or after 2025-01-01, the holdout runs once and only on a committed finalists file, no constant is tuned and no rule is added after results are seen, and a rebuilt store means new result folders.
 
+## Analysis B (deep pullback), added 2026-12-07
+
+Ian's addition of 2026-12-07: a second search in which the only Stretch event is `mr_dot_deep` (a neutral dot whose line value on the dot bar is at or below -1.5; short side at or above +1.5). 896 rules per side, minimum counts 150 train and 50 validation trades. The first search is Analysis A. The definition of B arrived after A's results were reported; it was fixed in full before any B result.
+
+    # B store from the A store (seconds), then the same commands with store_b.pkl, b_long, b_short
+    .venv/bin/python ops/tools/research/combo_search.py deep4h $D/store.pkl $D/store_b.pkl
+    nohup setsid nice -n 19 .venv/bin/python ops/tools/research/combo_search.py search $D/store_b.pkl $D/b_long long 200 6 >> $D/b_long/nohup.log 2>&1 &
+    .venv/bin/python ops/tools/research/combo_search.py select $D/store_b.pkl $D/b_long long ops/tools/research/combo4h_b_finalists_long.json > $D/b_long/select.txt
+    # reference rule (displayed ATR Buy with a buy dot in the prior 20 bars), selects nothing
+    .venv/bin/python ops/tools/research/combo_search.py atrdot $D/store.pkl [TSLA]
+
+Extra files in `/home/trader/research/combo4h/`: `store_b.pkl` with its meta file, `events_b.log`, `b_long/`, `b_short/`, `atrdot.txt`.
+
 ## What is running
 
-Nothing. **The task is finished** (2026-12-07 12:50 CT). Both searches ran to the end, 201 of 201 runs each. Long: no rule passes the train filter. Short: eight rules pass the train filter and none survives validation. No finalists on either side, so the holdout was never computed. Review: `claude_combo-search-4h-review-2026-12-07.md`.
+Nothing. **The task is finished** (2026-12-07 13:10 CT). All four searches ran to the end, 201 of 201 runs each. No finalists in Analysis A or Analysis B on either side, so the holdout was never computed. Review: `claude_combo-search-4h-review-2026-12-07.md`.
 
-Further commits: f8f8e3c (early close days have one bar), 3c4c24e (long finalists frozen: none), 392f7d6 (short finalists frozen: none).
+Commits: 57cc87d (4 hour mode), f8f8e3c (early close days), 3c4c24e (A long frozen: none), 392f7d6 (A short frozen: none), 9d02ca5 (Analysis B and reference rule), b40de96 (B long and short frozen: none).
 
 ## Progress list
 
@@ -56,6 +69,8 @@ Further commits: f8f8e3c (early close days have one bar), 3c4c24e (long finalist
 * [x] Fetch of 30 minute bars: 2,960 files, 2016-01-04 to 2026-12-04, no failures
 * [x] Bars checked against the two TSLA 4 hour fixture files
 * [x] Event store (2,768 names) and periods: train 2017-03-14 to 2022-05-24, validation 2022-05-25 to 2024-12-31
-* [x] Long search (201 of 201 runs), 0 rules pass the train filter; finalists frozen: none, commit 3c4c24e; holdout not computed
-* [x] Short search (201 of 201 runs), 8 rules pass the train filter, none survives validation; finalists frozen: none, commit 392f7d6; holdout not computed
+* [x] A long: 0 of 5,568 rules pass the train filter; frozen: none, commit 3c4c24e; holdout not computed
+* [x] A short: 8 rules pass the train filter, none survives validation; frozen: none, commit 392f7d6; holdout not computed
+* [x] B long and short: 0 of 896 rules pass the train filter on either side; frozen: none, commit b40de96; holdout not computed
+* [x] A against B comparison and the reference rule
 * [x] Review written: `claude_combo-search-4h-review-2026-12-07.md`
