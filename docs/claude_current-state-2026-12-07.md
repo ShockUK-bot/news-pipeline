@@ -1,6 +1,6 @@
-# Current state 2026-12-07 (Monday, 13:10 CT, market open)
+# Current state 2026-12-07 (Monday, 13:40 CT, market open)
 
-Adds to `claude_current-state-2026-12-05.md`, which still holds the account, performance, defects and rollback sections. The only change since that file is the signal combination search on 4 hour bars (research only). Account and performance figures were not refreshed in this session: the market session of 2026-12-07 is still running.
+Adds to `claude_current-state-2026-12-05.md`, which still holds the account, performance, defects and rollback sections. The only changes since that file are two pieces of research: the signal combination search on 4 hour bars and the ATR signal setup with four fixed rules. Account and performance figures were not refreshed in this session: the market session of 2026-12-07 is still running.
 
 ## Version live
 
@@ -20,6 +20,17 @@ Full write up: `claude_combo-search-4h-review-2026-12-07.md`. How to reproduce: 
 * Analysis B (Ian's addition, defined after A's results were reported): the only Stretch event is a neutral dot whose line value is at or below -1.5 (short side at or above +1.5). 896 rules per side, minimum counts 150 and 50. Long and short: 0 rules pass the train filter, no rule has a positive median in train or validation. Finalists frozen as empty lists in commit b40de96. On the same rule shapes B has a quarter to a third of A's trades with the same median excess (about -2 percent long, -1.5 short) and the same share of trades more than 15 percent against the position.
 * Reference rule, selects nothing: the ATR model's displayed Buy (wait 20) with a buy dot in the prior 20 bars, exit at the next displayed Sell. The design chat's TSLA figures are reproduced (16 trades, median +9.0; deep dot 7 trades, +8.6). On the 2,768 name volatile universe before 2025 the same rule has a median excess over SPY of -0.2 percent in train and -0.4 in validation on 7,824 and 4,892 trades, a mean excess of -0.3 and -0.9, and monthly t below 1. It beats random entries on the median only. The deep dot version is no better.
 
+## ATR signal setup on 4 hour bars, four fixed rules, 2026-12-07: FAIL
+
+Full write up: `claude_atr-signal-setup-review-2026-12-07.md`. Spec from the design chat: `design_atr-signal-setup-spec-2026-12-07.md` (brought into `main` from branch `design/atr-signal-setup` as commit 671bdd3).
+
+* The setup Ian trades: the ATR indicator's displayed Buy and Sell signals (wait 20) for entry and exit. `S0` the signal alone, `S1` with a buy dot in the prior 20 bars, `S2` with a deep dot, `S3` `S1` with the adaptive trend up. Script `ops/tools/research/atr_setup.py`, tests `tests/unit/test_atr_setup.py`. No fetch; the 4 hour store was reused.
+* Cross check: `S1` on TSLA before 2025 gives the spec's six trades from August 2023 with the same dates and prices, `S2` the first four.
+* Long, 2,768 names, entries before 2025: all four rules fail stage 1. Every rule lags SPY on mean and median in train and in validation (`S1`: -0.34 and -0.13 percent on 5,993 train trades, -0.92 and -0.47 on 3,512 validation trades, monthly t +0.4 and -1.0). The rules beat random entries on the median only. The dot adds nothing to the ATR signal alone, and a dot moved months later does as well. About 30 percent of trades go more than 15 percent against the position before the exit.
+* Short, easy to borrow: all four fail stage 1. Plain mean return negative in every row; names that are not easy to borrow show the usual +6 to +14 percent on a few hundred trades.
+* Lists of passed rules frozen as empty in commits a2b89ce (long) and 3524ea1 (short). The holdout from 2025-01-01 was not computed and is still untouched.
+* Nothing was built in `src/`.
+
 ## Other notes from this session
 
 * The 300 name 30 minute files of the ATR study were copied from a temporary folder to `/home/trader/research/atr/m30/`.
@@ -29,6 +40,8 @@ Full write up: `claude_combo-search-4h-review-2026-12-07.md`. How to reproduce: 
 ## What has now been tested and failed (addition)
 
 Combinations of the decoded TradingView blocks on 4 hour bars (mean reversion dots with window 100, also with the deep dot at 1.5 alone as the stretch event, envelope breach, raw ATR flip, trend model crosses, adaptive trend) within 3 to 20 sessions with a trend flip exit, 5,568 rules per side, volatile liquid names, 2017 to 2024.
+
+The displayed ATR Buy and Sell signals (wait 20) on 4 hour bars as entry and exit, alone and with a mean reversion dot, a deep dot or the adaptive trend, long and short, volatile liquid names, 2017 to 2024 (works on TSLA, not on the universe).
 
 ## Rollback
 
