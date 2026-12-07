@@ -23,6 +23,11 @@ Usage:
         is not chosen by later liquidity; the search decides point in time.
         One file per name, so a rerun resumes; a name that fails is logged
         and left for the rerun. JOBS names at a time (default 12).
+    atr_trend_fetch.py adjdaily OUT.pkl ADJUSTMENT START END SYM [SYM ...]
+        daily bars for the named symbols with the given Alpaca adjustment
+        ("all": splits and dividends; "split"): the rotation test's fund
+        file, kept apart from the split adjusted DAILY.pkl. A handful of
+        requests.
 """
 import asyncio
 import json
@@ -56,11 +61,11 @@ async def get(client, url, params):
     raise RuntimeError(f"fetch failed {url}")
 
 
-async def bars(client, syms, timeframe, start, end):
+async def bars(client, syms, timeframe, start, end, adjustment="split"):
     token = None
     while True:
         p = {"symbols": ",".join(syms), "timeframe": timeframe, "start": start, "end": end,
-             "limit": 10000, "adjustment": "split", "feed": FEED}
+             "limit": 10000, "adjustment": adjustment, "feed": FEED}
         if token:
             p["page_token"] = token
         d = await get(client, f"{BASE}/v2/stocks/bars", p)
@@ -195,6 +200,21 @@ async def m30(daily_path, folder, n, start=M_START, end=END, jobs=6):
     print("done" if not failed else f"INCOMPLETE, {len(failed)} names failed, run again", flush=True)
 
 
+async def adjdaily(out, adjustment, start, end, syms):
+    rows = []
+    async with httpx.AsyncClient(headers=H, timeout=60) as client:
+        async for page in bars(client, sorted(set(syms)), "1Day", start, end, adjustment):
+            for sym, bs in page.items():
+                rows += [(sym, b["t"][:10], b["o"], b["h"], b["l"], b["c"], b["v"]) for b in bs]
+    df = pd.DataFrame(rows, columns=["sym", "d", "o", "h", "l", "c", "v"])
+    df["d"] = pd.to_datetime(df["d"])
+    df = df.drop_duplicates(["sym", "d"]).sort_values(["sym", "d"]).reset_index(drop=True)
+    missing = sorted(set(syms) - set(df.sym))
+    df.to_pickle(out + ".tmp")
+    os.replace(out + ".tmp", out)
+    print(f"{out}: {len(df)} rows, {df.sym.nunique()} symbols, {df.d.min().date()} to {df.d.max().date()}, missing {missing or 'none'}", flush=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "daily":
         asyncio.run(daily(sys.argv[2], sys.argv[3], *sys.argv[4:7]))
@@ -203,5 +223,7 @@ if __name__ == "__main__":
     elif sys.argv[1] == "m30all":
         asyncio.run(m30(sys.argv[2], sys.argv[3], None, sys.argv[4], sys.argv[5],
                         int(sys.argv[6]) if len(sys.argv) > 6 else 12))
+    elif sys.argv[1] == "adjdaily":
+        asyncio.run(adjdaily(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6:]))
     else:
         sys.exit(__doc__)
