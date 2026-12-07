@@ -252,7 +252,7 @@ def run_a_variant(d, name, holdout=False):
                 nreb += 1
                 for s in held:
                     x = w[d["syms"].index(s)]
-                    held[s] += x > 0
+                    held[s] += int(x > 0)
                     slots += round(x * TOP) if s == CASH else 0
         res["held"], res["rebalances"], res["cash_slots"] = held, nreb, int(slots)
         res["from"], res["to"] = str(d["dates"][i0])[:10], str(d["dates"][i1])[:10]
