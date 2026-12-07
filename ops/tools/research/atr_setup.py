@@ -23,6 +23,27 @@ Usage:
         stage 2. Refuses to run unless PASSED.json is committed and
         unchanged, and refuses to run twice. Only the rules in the file.
 
+    atr_setup.py exits STORE.pkl DAILY.pkl OUT_DIR PASSED.json
+        the exit study of 2026-12-07 (Ian's follow on task): S1 entries, long
+        side. Part 1 fixed horizons for S0 and S1 entries, part 2 how much
+        of each move the current exit keeps, part 3 seven exits E1 to E7.
+        Writes OUT_DIR/exits.txt and .json and the exits that pass stage 1
+        (without the shuffle condition) to PASSED.json.
+    atr_setup.py exits_holdout STORE.pkl DAILY.pkl OUT_DIR PASSED.json
+        the holdout for the exits in PASSED.json, once, after its commit.
+
+The seven exits (entry S1, fill at the open of the bar after the condition;
+conditions are looked at from the entry bar i + 1 on; one open trade per
+name per exit):
+    E1 next displayed ATR sell signal (the baseline)
+    E2 first bar with the adaptive trend down (fast below slow)
+    E3 first bar on which a displayed sell signal has occurred since entry
+       and the adaptive trend is down
+    E4 first neutral mean reversion sell dot (suppression 30)
+    E5 40 bars after entry, E6 120 bars after entry
+    E7 E1, or earlier the first bar that closes 10 percent or more below
+       the entry price
+
 How the spec is read (fixed before any result):
   * Displayed signals: accept(flip, 20) on the ATR flips, with every flip
     before bar 600 (the warm up) removed first, so the chain of accepted
@@ -74,6 +95,13 @@ HOLD = np.datetime64(cs.HOLD_START)
 PREP = None
 
 
+def next_true(x):
+    """For each bar q: the first bar at or after q where x is true (len(x) when none)."""
+    n = len(x)
+    idx = np.where(x, np.arange(n), n)
+    return np.r_[np.minimum.accumulate(idx[::-1])[::-1], n]
+
+
 def prepare(nm, adv=None):
     """Everything the four rules need for one name of the 4 hour store."""
     n, c = nm["n"], nm["c"]
@@ -88,6 +116,7 @@ def prepare(nm, adv=None):
             "l": nm["l"], "c": c, "spo": nm["spo"], "spc": nm["spc"], "elig": nm["vol"], "acc": acc,
             "nx": {1: cs.next_flip(acc, 1), -1: cs.next_flip(acc, -1)}, "dot": dot, "deep": deep,
             "ad": nm["state"][:, 3], "cap": int(np.searchsorted(nm["t"], HOLD)) - 1,
+            "nad": next_true(nm["state"][:, 3] == -1), "nsd": next_true(dot[-1]),
             "adv": np.full(n, np.nan) if adv is None else adv}
 
 
@@ -144,6 +173,187 @@ def rule_trades(p, rule, side, off=0, holdout=False):
     raw = np.where(trunc, c[cap], o[x]) / o[i + 1] - 1.0
     sret = np.where(trunc, p["spc"][cap], p["spo"][x]) / p["spo"][i + 1] - 1.0
     return i, x, side * raw - cs.COST, side * (raw - sret) - cs.COST, trunc
+
+
+EXITS = ("E1", "E2", "E3", "E4", "E5", "E6", "E7")
+EXIT_NAME = {"E1": "next displayed ATR sell signal", "E2": "adaptive trend down", "E3": "ATR sell signal and adaptive trend down",
+             "E4": "first sell dot", "E5": "40 bars", "E6": "120 bars", "E7": "E1 or a close 10 percent below entry"}
+HORIZONS = (10, 20, 40, 80, 120)
+STOP7 = 0.10
+
+
+def exit_bar(p, ex, i):
+    """The bar whose close meets the exit condition for a long trade with signal bar i (n or more: never)."""
+    n, e = p["n"], i + 1
+    j1 = int(p["nx"][1][i])
+    if ex == "E1":
+        return j1
+    if ex == "E2":
+        return int(p["nad"][e])
+    if ex == "E3":
+        return int(p["nad"][j1]) if j1 < n else n
+    if ex == "E4":
+        return int(p["nsd"][e])
+    if ex in ("E5", "E6"):
+        return i + (40 if ex == "E5" else 120)
+    hit = p["c"][e:min(j1, n - 1) + 1] <= (1.0 - STOP7) * p["o"][e]
+    return min(j1, e + int(hit.argmax())) if hit.any() else j1
+
+
+def exit_trades(p, ex, holdout=False, rule="S1"):
+    """Long trades of the S1 entry with exit ex in one name; same return as rule_trades."""
+    n, o, c = p["n"], p["o"], p["c"]
+    sig = (p["acc"] == 1) & condition(p, rule, 1) & p["elig"]
+    sig[n - 1] = False
+    if not holdout:
+        sig[:n - 1] &= p["t"][1:] < HOLD
+    I, J, busy = [], [], -1
+    for i in np.flatnonzero(sig):
+        if i <= busy:
+            continue
+        busy = exit_bar(p, ex, int(i))
+        if not holdout or p["t"][i + 1] >= HOLD:
+            I.append(i); J.append(busy)
+    if not I:
+        return (np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros(0), np.zeros(0), np.zeros(0, bool))
+    i, j = np.array(I, np.int64), np.array(J, np.int64)
+    cap = n - 1 if holdout else p["cap"]
+    trunc = j + 1 > cap
+    x = np.where(trunc, cap, np.minimum(j + 1, n - 1))
+    raw = np.where(trunc, c[cap], o[x]) / o[i + 1] - 1.0
+    sret = np.where(trunc, p["spc"][cap], p["spo"][x]) / p["spo"][i + 1] - 1.0
+    return i, x, raw - cs.COST, raw - sret - cs.COST, trunc
+
+
+def exit_all(ex, holdout=False):
+    parts = [frame(k, p, *r) for k, p in enumerate(PREP) for r in [exit_trades(p, ex, holdout)] if len(r[0])]
+    tr = pd.concat(parts, ignore_index=True)
+    if not holdout:
+        tr = tr[tr.d >= np.datetime64(cs.TRAIN[0])].copy()
+        tr["valid"] = tr.d >= np.datetime64(cs.VALID[0])
+    return tr
+
+
+def at_horizon(tr, k):
+    """The entries of tr held k bars from the entry open (closed at the end of 2024 if that comes first)."""
+    out = tr.copy()
+    x, ret, ex, tc = [], [], [], []
+    for ni, i in zip(tr.name.values, tr.i.values):
+        p = PREP[ni]
+        e, cap = i + 1, p["cap"]
+        t_ = e + k > cap
+        q = cap if t_ else e + k
+        raw = (p["c"][cap] if t_ else p["o"][q]) / p["o"][e] - 1.0
+        sret = (p["spc"][cap] if t_ else p["spo"][q]) / p["spo"][e] - 1.0
+        x.append(q); ret.append(raw - cs.COST); ex.append(raw - sret - cs.COST); tc.append(t_)
+    out["x"], out["ret"], out["ex"], out["trunc"] = x, ret, ex, tc
+    return out
+
+
+def path_stats(tr):
+    """Part 2: best and worst close between entry and exit, and the gain captured, before costs."""
+    best, worst = np.empty(len(tr)), np.empty(len(tr))
+    for q, (ni, i, x, tc) in enumerate(zip(tr.name.values, tr.i.values, tr.x.values, tr.trunc.values)):
+        p = PREP[ni]
+        seg = p["c"][i + 1:x + 1] if tc else p["c"][i + 1:x]
+        best[q], worst[q] = seg.max() / p["o"][i + 1] - 1.0, seg.min() / p["o"][i + 1] - 1.0
+    got = tr.ret.values + cs.COST
+    return {"n": int(len(tr)), "best_med": float(np.median(best)), "best_mean": float(best.mean()),
+            "worst_med": float(np.median(worst)), "worst_mean": float(worst.mean()),
+            "got_med": float(np.median(got)), "got_mean": float(got.mean()),
+            "up10_closed_at_loss": float(((best >= 0.10) & (got < 0)).mean()), "up10": float((best >= 0.10).mean()),
+            "up10_kept_half": float(((best >= 0.10) & (got >= 0.5 * best)).mean())}
+
+
+def frozen_commit(path):
+    path = os.path.abspath(path)
+    repo = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.path.dirname(path), capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", path], cwd=repo, capture_output=True, text=True).stdout
+    commit = subprocess.run(["git", "log", "-1", "--format=%H", "--", path], cwd=repo, capture_output=True, text=True).stdout.strip()
+    if dirty.strip() or not commit:
+        sys.exit("the list is not committed or has changed since the commit; freeze it first")
+    return commit
+
+
+def run_exits(store_path, daily_path, out_dir, passed_path):
+    os.makedirs(out_dir, exist_ok=True)
+    store = load(store_path, daily_path)
+    index = cs.date_index(store, "vol")
+    ny = {False: names_years(*cs.TRAIN), True: names_years(*cs.VALID)}
+    lines, res = [], {"part1": {}, "part2": {}, "part3": {}}
+    say = lambda s="": (lines.append(s), print(s, flush=True))
+    periods = (("train", False), ("valid", True))
+    say(f"exit study, long side, {len(PREP)} names; no entry on or after {cs.HOLD_START} is formed")
+    say("\nPART 1: fixed horizons from the entry open, excess over SPY after costs")
+    for rule in ("S0", "S1"):
+        base = all_trades(rule, 1)
+        for k in HORIZONS:
+            h = at_horizon(base, k)
+            for label, v in periods:
+                t = h[h.valid == v]
+                d = describe(t, 1, None, reference(t, 1, index, 5000 + k + v + 500 * (rule == "S1")))
+                res["part1"][f"{rule} {k} {label}"] = d
+                say(f"  {rule}, {k:3d} bars, {label}: {fmt(d)}")
+    say("\nPART 2: S1 with the current exit, closes between entry and exit, before costs")
+    e1 = exit_all("E1")
+    for label, v in periods:
+        d = path_stats(e1[e1.valid == v])
+        res["part2"][label] = d
+        say(f"  {label}: n {d['n']:,} | best gain median {100 * d['best_med']:+.2f} mean {100 * d['best_mean']:+.2f} | worst loss median "
+            f"{100 * d['worst_med']:+.2f} mean {100 * d['worst_mean']:+.2f} | captured median {100 * d['got_med']:+.2f} mean "
+            f"{100 * d['got_mean']:+.2f} | up 10 percent or more at some close {100 * d['up10']:.1f}% | of all trades, up 10 percent "
+            f"and closed at a loss {100 * d['up10_closed_at_loss']:.1f}% | up 10 percent and kept at least half of the best gain "
+            f"{100 * d['up10_kept_half']:.1f}%")
+    say("\nPART 3: seven exits, S1 entry")
+    passed = []
+    for ex in EXITS:
+        tr = e1 if ex == "E1" else exit_all(ex)
+        d = {}
+        say(f"\n{ex} ({EXIT_NAME[ex]})")
+        for label, v in periods:
+            t = tr[tr.valid == v]
+            d[label] = describe(t, 1, ny[v], reference(t, 1, index, 5500 + 10 * EXITS.index(ex) + v))
+            d[label]["one_bar"] = float(((t.x - t.i - 1) <= 1).mean())
+            say(f"  {label}: {fmt(d[label])}" + (f" | held one bar or less {100 * d[label]['one_bar']:.0f}%" if d[label]["one_bar"] > 0.01 else ""))
+            d[label + "_no_tsla"] = describe(t[t.sym != "TSLA"], 1)
+        d["stage1"] = stage1(d, None, "S0")
+        ok = all(d["stage1"].values())
+        say(f"  stage 1 (no shuffle condition): {'PASS' if ok else 'FAIL'}; not met: "
+            + (", ".join(k for k, v in d["stage1"].items() if not v) or "nothing"))
+        if ok:
+            passed.append(ex)
+        res["part3"][ex] = d
+    say(f"\nexits that passed stage 1: {passed or 'none'}")
+    json.dump({"study": "exits", "side": "long", "entry": "S1", "passed": passed}, open(passed_path, "w"), indent=1)
+    json.dump(res, open(os.path.join(out_dir, "exits.json"), "w"), indent=1)
+    open(os.path.join(out_dir, "exits.txt"), "w").write("\n".join(lines) + "\n")
+
+
+def run_exits_holdout(store_path, daily_path, out_dir, passed_path):
+    mark = os.path.join(out_dir, "holdout.json")
+    if os.path.exists(mark):
+        sys.exit("the holdout has already been run once: " + mark)
+    commit = frozen_commit(passed_path)
+    fin = json.load(open(passed_path))
+    assert fin["study"] == "exits"
+    out, lines = {"commit": commit, "exits": {}}, [f"freeze commit {commit}"]
+    if not fin["passed"]:
+        lines.append("no exit passed stage 1: the holdout stays locked, nothing is computed")
+    else:
+        store = load(store_path, daily_path)
+        index = cs.date_index(store, "vol")
+        for ex in fin["passed"]:
+            tr = exit_all(ex, holdout=True)
+            for label, t in (("all names", tr), ("TSLA removed", tr[tr.sym != "TSLA"])):
+                d = describe(t, 1, None, reference(t, 1, index, 9500 + EXITS.index(ex), True))
+                ok = bool(d["n"] and d["ex_mean"] > 0 and d["ex_med"] > 0 and d["t_month"] >= 2.0
+                          and d["ex_mean"] > d["ref_ex_mean"] and d["ex_med"] > d["ref_ex_med"])
+                lines.append(f"{ex}, holdout, {label}: {fmt(d)}\n  stage 2: {'PASS' if ok else 'FAIL'}")
+                out["exits"][f"{ex} {label}"] = {"stats": d, "pass": ok}
+    json.dump(out, open(mark + ".tmp", "w"), indent=1)
+    os.replace(mark + ".tmp", mark)
+    open(os.path.join(out_dir, "holdout.txt"), "w").write("\n".join(lines) + "\n")
+    print("\n".join(lines))
 
 
 def frame(k, p, i, x, ret, ex, trunc):
@@ -411,6 +621,10 @@ if __name__ == "__main__":
         run_tsla(sys.argv[2])
     elif mode == "run":
         run(sys.argv[2], sys.argv[3], sys.argv[4], side, sys.argv[6], int(sys.argv[7]) if len(sys.argv) > 7 else 8)
+    elif mode == "exits":
+        run_exits(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    elif mode == "exits_holdout":
+        run_exits_holdout(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
     elif mode == "holdout":
         run_holdout(sys.argv[2], sys.argv[3], sys.argv[4], side, sys.argv[6])
     else:

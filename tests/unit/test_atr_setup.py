@@ -187,3 +187,78 @@ def test_spec_section_7_table_from_the_vendor_signals(tsla):
             open_until = j
             got.append((str(d.day[i].date()), round(100 * (o[j + 1] / o[i + 1] - 1), 1)))
         assert got == expect
+
+
+# --------------------------------------------------------------------------
+# Exit study (Ian's follow on task of 2026-12-07): S1 entry, seven exits
+# --------------------------------------------------------------------------
+def slow_exit(p, ex, holdout=False):
+    """One exit, one bar at a time, from the words of the task."""
+    n, o, c, t = p["n"], p["o"], p["c"], p["t"]
+    hold0 = np.datetime64(cs.HOLD_START)
+    sig = p["acc"]
+    dot = p["dot"][1]
+    cap = n - 1 if holdout else int(np.flatnonzero(t < hold0)[-1])
+    out, i = [], 0
+    while i < n - 1:
+        ok = sig[i] == 1 and p["elig"][i] and dot[max(i - 20, 0):i + 1].any() and (holdout or t[i + 1] < hold0)
+        if not ok:
+            i += 1
+            continue
+        e, j, sold = i + 1, None, False
+        for q in range(e, n):
+            sold = sold or sig[q] == -1
+            down = p["ad"][q] == -1
+            if ((ex == "E1" and sig[q] == -1) or (ex == "E2" and down) or (ex == "E3" and sold and down)
+                    or (ex == "E4" and p["dot"][-1][q]) or (ex == "E5" and q == i + 40) or (ex == "E6" and q == i + 120)
+                    or (ex == "E7" and (sig[q] == -1 or c[q] <= 0.9 * o[e]))):
+                j = q
+                break
+        if not holdout or t[e] >= hold0:
+            if j is None or j + 1 > cap:
+                x, px, sp, tc = cap, c[cap], p["spc"][cap], True
+            else:
+                x, px, sp, tc = j + 1, o[j + 1], p["spo"][j + 1], False
+            raw, sret = px / o[e] - 1, sp / p["spo"][e] - 1
+            out.append((i, x, raw - cs.COST, raw - sret - cs.COST, tc))
+        i = n if j is None else j + 1          # signals up to and including the exit condition bar are ignored
+    return out
+
+
+@pytest.mark.parametrize("ex", st.EXITS)
+@pytest.mark.parametrize("holdout", [False, True])
+def test_exits_match_the_slow_simulation(prep, ex, holdout):
+    total = 0
+    for p in prep:
+        want = slow_exit(p, ex, holdout)
+        i, x, ret, exc, tc = st.exit_trades(p, ex, holdout)
+        assert [(int(a), int(b), bool(z)) for a, b, z in zip(i, x, tc)] == [(a, b, z) for a, b, _, _, z in want]
+        assert np.allclose(ret, [w[2] for w in want]) and np.allclose(exc, [w[3] for w in want])
+        total += len(want)
+    assert total > 4
+
+
+def test_exit_one_is_the_rule_as_tested_and_exits_never_enter_in_2025_before_the_freeze(prep):
+    for p in prep:
+        a, b = st.exit_trades(p, "E1"), st.rule_trades(p, "S1", 1)
+        assert all((u == v).all() for u, v in zip(a, b))
+        for ex in st.EXITS:
+            i, x, _, _, _ = st.exit_trades(p, ex)
+            assert (p["t"][i + 1] < np.datetime64("2025-01-01")).all() and (p["t"][x] < np.datetime64("2025-01-01")).all()
+            assert (i[1:] >= x[:-1] - 1).all()
+        i, x, _, _, tc = st.exit_trades(p, "E5")
+        assert ((x - i - 1)[~tc] == 40).all()
+        i7, x7, r7, _, _ = st.exit_trades(p, "E7")
+        assert (r7 + cs.COST > -0.5).all()
+
+
+def test_next_true_horizons_and_path_stats(prep):
+    x = np.array([0, 0, 1, 0, 1, 0], bool)
+    assert list(st.next_true(x)) == [2, 2, 2, 4, 4, 6, 6]
+    tr = st.exit_all("E1")
+    h = st.at_horizon(tr, 10)
+    p = prep[int(h.name.values[0])]
+    i = int(h.i.values[0])
+    assert h.x.values[0] == i + 11 and np.isclose(h.ret.values[0], p["o"][i + 11] / p["o"][i + 1] - 1 - cs.COST)
+    d = st.path_stats(tr)
+    assert d["best_med"] >= d["got_med"] >= d["worst_med"] and 0 <= d["up10_closed_at_loss"] <= d["up10"] <= 1
