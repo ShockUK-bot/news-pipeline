@@ -251,11 +251,30 @@ def build_store(daily_path, assets_path, out_path):
 FOUR_HOUR = {"tf": "4h", "windows": [6, 10, 20, 40], "shuffle": [120, 500]}
 
 
+def early_close(day):
+    """NYSE 13:00 ET closes: 3 July (Monday to Thursday), the Friday after
+    Thanksgiving, 24 December (Monday to Thursday; on a Friday the market is shut)."""
+    d = pd.DatetimeIndex(day)
+    return np.asarray(((d.month == 7) & (d.day == 3) & (d.dayofweek <= 3))
+                      | ((d.month == 12) & (d.day == 24) & (d.dayofweek <= 3))
+                      | ((d.month == 11) & (d.dayofweek == 4) & (d.day >= 23) & (d.day <= 29)))
+
+
+def four_hour_bars(g):
+    """30 minute bars (UTC) to 4 hour session bars. On an early close day the
+    prints after 13:00 ET are after hours and are dropped, so that day has one
+    bar, as on the vendor's chart."""
+    et = pd.DatetimeIndex(g.t.values, tz="UTC").tz_convert("America/New_York").tz_localize(None)
+    keep = ~(early_close(et.normalize()) & (et.hour >= 13))
+    g = g[keep]
+    return sb.at.session_bars(g.t.values, g.o.values, g.h.values, g.l.values, g.c.values, 240)
+
+
 def build_store_4h(daily_path, assets_path, m30_dir, out_path):
     df = daily_flags(daily_path, WARMUP // 2)
     etb = {s: bool(v.get("easy_to_borrow")) for s, v in json.load(open(assets_path)).items()}
     m30 = lambda sym: os.path.join(m30_dir, f"m30_{sym}.pkl")
-    bars4 = lambda g: sb.at.session_bars(g.t.values, g.o.values, g.h.values, g.l.values, g.c.values, 240)
+    bars4 = four_hour_bars
     st, _, so, _, _, sc = bars4(pd.read_pickle(m30("SPY")))
     st = st.astype("datetime64[m]")
     print(f"SPY 4 hour bars: {len(st):,}, {st[0]} to {st[-1]} (ET)", flush=True)

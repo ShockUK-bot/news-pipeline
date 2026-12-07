@@ -79,6 +79,20 @@ def test_session_bars_build_the_two_bars_and_one_on_an_early_close():
     assert np.allclose(bh, [17.5, 22.5, 29.5]) and np.allclose(bl, [9.5, 17.5, 22.5])
 
 
+def test_an_early_close_day_has_one_bar_without_the_after_hours_prints():
+    days = pd.to_datetime(["2018-07-03", "2019-07-03", "2020-07-02", "2020-11-27", "2021-12-23", "2021-12-24",
+                           "2024-12-24", "2025-11-28", "2025-11-27", "2022-07-01"])
+    assert list(cs.early_close(days)) == [True, True, False, True, False, False, True, True, False, False]
+    # Friday 28 November 2025 (winter time): 13 half hour bars from 14:30 UTC, the last six are after the close
+    t = np.array([np.datetime64("2025-11-28T14:30") + np.timedelta64(30 * k, "m") for k in range(13)]
+                 + [np.datetime64("2025-12-01T14:30") + np.timedelta64(30 * k, "m") for k in range(13)], "datetime64[ns]")
+    o = np.arange(len(t), dtype=float) + 10
+    g = pd.DataFrame({"t": t, "o": o, "h": o + 0.5, "l": o - 0.5, "c": o + 0.2})
+    start, day, bo, bh, bl, bc = cs.four_hour_bars(g)
+    assert [str(x)[:16] for x in start] == ["2025-11-28T09:30", "2025-12-01T09:30", "2025-12-01T13:30"]
+    assert np.allclose(bc, [16.2, 30.2, 35.2]) and np.allclose(bo, [10, 23, 31])
+
+
 def test_four_hour_blocks_use_the_100_bar_mean_reversion_line(tsla):
     d = tsla
     b = sb.blocks(d.h.values, d.l.values, d.c.values, four_hour=True)
