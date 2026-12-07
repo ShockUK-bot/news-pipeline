@@ -8,6 +8,15 @@ Usage:
         the exact number of rules in the grid (spec 6.4).
     combo_search.py events DAILY.pkl ASSETS.json STORE.pkl
         every block, event and eligibility flag once per name (spec 10).
+    combo_search.py events4h DAILY.pkl ASSETS.json M30_DIR STORE.pkl
+        the same store on 4 HOUR bars (follow on task of 2026-12-07): regular
+        session bars anchored at 09:30 ET built from the 30 minute files of
+        atr_trend_fetch.py m30all. Also writes STORE.pkl.meta.json with the
+        windows (6, 10, 20, 40 bars), the shuffle offsets (120 to 500 bars,
+        the same 60 to 250 sessions) and the train and validation dates
+        (first two thirds and last third of the sessions before 2025-01-01).
+        Every other mode reads that file when it is beside the store, so the
+        commands below are the same for daily and 4 hour stores.
     combo_search.py search STORE.pkl OUT_DIR long|short [SHUFFLES] [JOBS]
         the real search on train and validation, then SHUFFLES (default 200)
         searches on shuffled events (spec 9.5). Appends one line per finished
@@ -50,6 +59,18 @@ How the spec is read (fixed before any result was seen):
     are untouched.
   * Short search: selection uses easy to borrow names only; the others are
     reported beside them.
+
+4 hour bars, fixed before any result was seen:
+  * Two bars a session (09:30 to 13:30 and 13:30 to 16:00 ET; one bar on an
+    early close). A signal on the last bar of a day fills at the next day's
+    open, a signal on the first bar fills at 13:30 ET.
+  * Eligibility is the daily test, unchanged, from data up to the previous
+    day's close; both bars of a day share it. Warm up 600 four hour bars; the
+    volatility pool needs 300 daily bars (the same 300 sessions).
+  * SPY excess on SPY's own 4 hour bars, same entry open to same exit open.
+  * Random reference: names eligible on the same signal BAR.
+  * Blocks: signal_blocks.blocks(four_hour=True); see that file for the
+    adaptive trend reading.
 """
 import fcntl
 import importlib.util
@@ -164,12 +185,13 @@ def next_flip(flip_col, side):
     return np.where(k < len(idx), idx[np.minimum(k, len(idx) - 1)] if len(idx) else n, n).astype(np.int32)
 
 
-def make_name(sym, t, o, h, l, c, liq, vol, st, so, sc, etb=False):
+def make_name(sym, t, o, h, l, c, liq, vol, st, so, sc, etb=False, ts=None):
     """One name's stored record: bars, events, exit bars and eligibility.
-    st, so, sc: SPY dates, opens and closes."""
+    st, so, sc: SPY dates, opens and closes. 4 hour bars: ts is the start
+    time of every bar (t its session date) and st the SPY bar start times."""
     t = np.asarray(t).astype("datetime64[D]")
     n = len(c)
-    b = sb.blocks(h, l, c)
+    b = sb.blocks(h, l, c, four_hour=ts is not None)
     rows = np.flatnonzero(liq[:n - 1])
     w = b["w"]
     j, run = {}, {}
@@ -180,16 +202,18 @@ def make_name(sym, t, o, h, l, c, liq, vol, st, so, sc, etb=False):
         j0 = np.stack([next_flip(b["flip"][:, e], side) for e in range(NE)])
         j[side] = np.stack([j0, np.minimum(j0, sbar[None, :])])       # [stop, exit, bar]
         run[side] = np.cumsum(b["flip"] == -side, axis=0).T.astype(np.int32)
-    si = np.minimum(np.searchsorted(st, t), len(st) - 1)
-    sj = np.maximum(np.searchsorted(st, t, side="right") - 1, 0)
-    return {"sym": sym, "etb": etb, "n": n, "t": t, "o": o, "h": h, "l": l, "c": c, "spo": so[si], "spc": sc[sj],
+    key = t if ts is None else np.asarray(ts).astype("datetime64[m]")
+    si = np.minimum(np.searchsorted(st, key), len(st) - 1)
+    sj = np.maximum(np.searchsorted(st, key, side="right") - 1, 0)
+    rec = {} if ts is None else {"ts": key}
+    return {**rec, "sym": sym, "etb": etb, "n": n, "t": t, "o": o, "h": h, "l": l, "c": c, "spo": so[si], "spc": sc[sj],
             "liq": np.asarray(liq, bool), "vol": np.asarray(vol, bool), "ev": {1: b["long"], -1: b["short"]},
             "state": b["state"], "j": j, "run": run, "w": w}
 
 
-def build_store(daily_path, assets_path, out_path):
+def daily_flags(daily_path, warm_days):
+    """The universe tests of spec 7 per name and day, from daily bars."""
     df = pd.read_pickle(daily_path).sort_values(["sym", "d"]).reset_index(drop=True)
-    etb = {s: bool(v.get("easy_to_borrow")) for s, v in json.load(open(assets_path)).items()}
     g = df.groupby("sym", sort=False)
     df["pc"] = g["c"].shift(1)
     df["dv"] = df["c"] * df["v"]
@@ -197,9 +221,15 @@ def build_store(daily_path, assets_path, out_path):
     df["r1"] = df["c"] / df["pc"] - 1.0
     df["vol60"] = g["r1"].transform(lambda s: s.shift(1).rolling(VOL_LEN).std())
     df["k"] = g.cumcount()
-    df["liq"] = (df.pc >= MIN_PC) & (df.adv20 >= MIN_ADV) & df.vol60.notna() & (df.k >= WARMUP) & (df.sym != "SPY")
+    df["liq"] = (df.pc >= MIN_PC) & (df.adv20 >= MIN_ADV) & df.vol60.notna() & (df.k >= warm_days) & (df.sym != "SPY")
     thr = df[df.liq].groupby("d")["vol60"].quantile(VOL_Q)
     df["vol"] = df.liq & (df.vol60 >= df.d.map(thr))
+    return df
+
+
+def build_store(daily_path, assets_path, out_path):
+    df = daily_flags(daily_path, WARMUP)
+    etb = {s: bool(v.get("easy_to_borrow")) for s, v in json.load(open(assets_path)).items()}
     spy = df[df.sym == "SPY"]
     st, so, sc = spy.d.values.astype("datetime64[D]"), spy.o.values, spy.c.values
     print(f"daily bars: {len(df):,} rows, {df.sym.nunique()} names, {df.d.min().date()} to {df.d.max().date()}", flush=True)
@@ -216,6 +246,78 @@ def build_store(daily_path, assets_path, out_path):
     days = df[df.liq].groupby("d").size()
     print(f"store: {len(names)} names with at least one liquid day; liquid names per day median {days.median():.0f}, "
           f"volatile third {df[df.vol].groupby('d').size().median():.0f}", flush=True)
+
+
+FOUR_HOUR = {"tf": "4h", "windows": [6, 10, 20, 40], "shuffle": [120, 500]}
+
+
+def build_store_4h(daily_path, assets_path, m30_dir, out_path):
+    df = daily_flags(daily_path, WARMUP // 2)
+    etb = {s: bool(v.get("easy_to_borrow")) for s, v in json.load(open(assets_path)).items()}
+    m30 = lambda sym: os.path.join(m30_dir, f"m30_{sym}.pkl")
+    bars4 = lambda g: sb.at.session_bars(g.t.values, g.o.values, g.h.values, g.l.values, g.c.values, 240)
+    st, _, so, _, _, sc = bars4(pd.read_pickle(m30("SPY")))
+    st = st.astype("datetime64[m]")
+    print(f"SPY 4 hour bars: {len(st):,}, {st[0]} to {st[-1]} (ET)", flush=True)
+    names, missing, short, mismatch, nbars = [], [], 0, [], 0
+    t0 = time.time()
+    for sym, x in df.groupby("sym", sort=False):
+        if sym == "SPY" or not x.liq.values.any():
+            continue
+        if not os.path.exists(m30(sym)):
+            missing.append(sym); continue
+        start, day, o, h, l, c = bars4(pd.read_pickle(m30(sym)))
+        f = x.set_index("d")[["liq", "vol", "c"]].reindex(pd.DatetimeIndex(day))
+        warm = np.arange(len(c)) >= WARMUP
+        liq = f.liq.values.astype(float) == 1.0
+        vol = (f.vol.values.astype(float) == 1.0) & warm
+        liq &= warm
+        if not liq.any():
+            short += 1; continue
+        last = np.r_[day[1:] != day[:-1], True]
+        ratio = c[last] / f.c.values[last]
+        if np.nanmean(np.abs(ratio - 1.0) > 0.2) > 0.02:       # a split between the two fetches would show here
+            mismatch.append(sym)
+        names.append(make_name(sym, day, o, h, l, c, liq, vol, st, so, sc, etb.get(sym, False), ts=start))
+        nbars += len(c)
+        if len(names) % 250 == 0:
+            print(len(names), f"{time.time() - t0:.0f}s", flush=True)
+    pickle.dump(names, open(out_path + ".tmp", "wb"), protocol=4)
+    os.replace(out_path + ".tmp", out_path)
+    # the periods: sessions from the first eligible bar to the end of 2024, two thirds and one third
+    first = min(nm["t"][nm["vol"]][0] for nm in names if nm["vol"].any())
+    sess = np.unique(st.astype("datetime64[D]"))
+    sess = sess[(sess >= first) & (sess < np.datetime64(HOLD_START))]
+    split = sess[-(-2 * len(sess) // 3)]
+    meta = dict(FOUR_HOUR, train=[str(first), str(split)], valid=[str(split), HOLD_START],
+                sessions_before_holdout=int(len(sess)))
+    json.dump(meta, open(out_path + ".meta.json", "w"), indent=1)
+    perbar = np.concatenate([nm["ts"][nm["liq"]] for nm in names])
+    volbar = np.concatenate([nm["ts"][nm["vol"]] for nm in names])
+    print(f"store: {len(names)} names with at least one liquid 4 hour bar, {nbars:,} bars; "
+          f"liquid names per bar median {np.median(np.unique(perbar, return_counts=True)[1]):.0f}, "
+          f"volatile third {np.median(np.unique(volbar, return_counts=True)[1]):.0f}")
+    print(f"no 30 minute file: {len(missing)} {missing[:40]}; liquid on daily bars but never after the 4 hour warm up: {short}")
+    print(f"daily close and last 4 hour close disagree by more than 20 percent on more than 2 percent of days: "
+          f"{len(mismatch)} {mismatch[:40]}")
+    print(f"periods: {json.dumps(meta)}", flush=True)
+
+
+def use_store(store_path):
+    """A 4 hour store has STORE.pkl.meta.json beside it: windows, shuffle
+    offsets and periods come from there. A daily store has none."""
+    global WINDOWS, TRAIN, VALID, SHUFFLE_LO, SHUFFLE_HI
+    p = store_path + ".meta.json"
+    if os.path.exists(p):
+        m = json.load(open(p))
+        WINDOWS, TRAIN, VALID = tuple(m["windows"]), tuple(m["train"]), tuple(m["valid"])
+        SHUFFLE_LO, SHUFFLE_HI = m["shuffle"]
+        assert VALID[1] == HOLD_START and len(WINDOWS) == NW
+
+
+def bar_key(nm):
+    """What identifies a signal bar across names: the date, or the bar start on 4 hour bars."""
+    return nm["ts"] if "ts" in nm else nm["t"]
 
 
 # --------------------------------------------------------------------------
@@ -431,6 +533,8 @@ def run_search(store_path, out_dir, side, shuffles=200, jobs=8):
     meta_path = os.path.join(out_dir, "search_meta.json")
     meta = {"side": side, "store": os.path.abspath(store_path), "store_size": os.path.getsize(store_path),
             "store_mtime": int(os.path.getmtime(store_path)), "rules": N_RULES}
+    if WINDOWS != (3, 5, 10, 20):
+        meta.update(windows=list(WINDOWS), train=list(TRAIN), valid=list(VALID), shuffle=[SHUFFLE_LO, SHUFFLE_HI])
     if os.path.exists(meta_path):
         if json.load(open(meta_path)) != meta:
             sys.exit(f"{out_dir} holds runs from a different side, store or grid; use a new folder")
@@ -462,7 +566,7 @@ def date_index(store, key):
     """date -> (name index, bar index) of every name eligible that day."""
     ni = np.concatenate([np.full(int(nm[key][:nm["n"] - 1].sum()), k, np.int32) for k, nm in enumerate(store)])
     bi = np.concatenate([np.flatnonzero(nm[key][:nm["n"] - 1]).astype(np.int32) for nm in store])
-    d = np.concatenate([nm["t"][:nm["n"] - 1][nm[key][:nm["n"] - 1]] for nm in store])
+    d = np.concatenate([bar_key(nm)[:nm["n"] - 1][nm[key][:nm["n"] - 1]] for nm in store])
     order = np.argsort(d, kind="stable")
     d, ni, bi = d[order], ni[order], bi[order]
     days, start = np.unique(d, return_index=True)
@@ -521,7 +625,7 @@ def describe(store, side, tr):
 def with_reference(store, index, side, tr, seed, etb_only=False):
     d = describe(store, side, tr)
     if d["n"]:
-        sig = np.array([store[ni]["t"][i] for ni, i in zip(tr.name.values, tr.i.values)])
+        sig = np.array([bar_key(store[ni])[i] for ni, i in zip(tr.name.values, tr.i.values)])
         r, e = reference(store, index, side, sig, (tr.x - tr.i - 1).values, seed, etb_only)
         d.update(ref_n=int(len(e)), ref_ret_mean=float(r.mean()), ref_ret_med=float(np.median(r)),
                  ref_ex_mean=float(e.mean()), ref_ex_med=float(np.median(e)))
@@ -745,6 +849,8 @@ def run_holdout(store_path, out_dir, side, finalists_path):
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     side = {"long": 1, "short": -1}.get(sys.argv[4]) if len(sys.argv) > 4 else None
+    if mode in ("search", "select", "near", "holdout"):
+        use_store(sys.argv[2])
     if mode == "count":
         by = {n: sum(1 for s, k in SK if len(s) == n) for n in (2, 3, 4)}
         print(f"entry sets with a count: {NSK} ({by[2]} of two events, {by[3]} of three, {by[4]} of four)")
@@ -752,6 +858,8 @@ if __name__ == "__main__":
         print(f"RULES {N_RULES}")
     elif mode == "events":
         build_store(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif mode == "events4h":
+        build_store_4h(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
     elif mode == "search":
         run_search(sys.argv[2], sys.argv[3], side, int(sys.argv[5]) if len(sys.argv) > 5 else 200,
                    int(sys.argv[6]) if len(sys.argv) > 6 else 8)

@@ -13,6 +13,18 @@ Blocks
     2.6 adaptive trend     adaptive_trend(c)   (APPROXIMATE, our own block)
 
 blocks(h, l, c) returns every event and state the search needs for one name.
+
+4 hour bars (follow on task of 2026-12-07): blocks(h, l, c, four_hour=True).
+One thing changes: the mean reversion line is normalised over 100 bars (spec
+2.4). Every other constant is unchanged and counts 4 hour bars, INCLUDING the
+adaptive trend: the task asked for lengths computed from daily bars and
+applied from the day's last bar onward, but the vendor's own 4 hour export
+(tests/fixtures/signal_blocks/TSLA_4H_default.csv) does not behave that way.
+Its lengths change on every bar and follow the spec 2.6 formula on the 4 hour
+closes themselves (state agreement 98.2 percent, 164 of 201 flips on the same
+bar; the daily reading gives 91.2 percent and 38 of 201). So the formula is
+applied to the 4 hour bars. adaptive_lengths_from_daily keeps the daily
+reading for the test that records this comparison; the search does not use it.
 """
 import importlib.util
 from pathlib import Path
@@ -28,6 +40,7 @@ TREND_LENGTHS = {"very tight": (2, 9), "tight": (4, 16), "loose": (6, 28), "very
 MR_THRESHOLD = {"aggressive": 0.20, "neutral": 0.25, "conservative": 0.30}
 ENV_LEN, ENV_MULT = 100, 2.0
 MR_FAST, MR_SLOW, MR_NORM = 5, 50, 250
+MR_NORM_4H = 100
 AD_YEAR = 252
 
 # spec 6.1, in this order everywhere (bit k of an event mask is EVENTS[k])
@@ -122,11 +135,28 @@ def adaptive_lengths(c):
     return fast.values, slow.values
 
 
-def adaptive_trend(c, seed=None):
+def adaptive_lengths_from_daily(c, day):
+    """4 hour bars, NOT USED by the search (see the top of the file). The lengths of spec 2.6 from daily closes (the close of
+    each day's last bar), applied from that day's last bar onward: the last
+    bar of day D and every earlier bar of day D + 1 use the lengths of day D.
+    Looks backwards only."""
+    c = np.asarray(c, float)
+    day = np.asarray(day)
+    last = np.r_[day[1:] != day[:-1], True]
+    lf_d, ls_d = adaptive_lengths(c[last])
+    idx = np.cumsum(np.r_[True, day[1:] != day[:-1]]) - 1 - (~last)
+    ok = idx >= 0
+    lf = np.where(ok, lf_d[np.maximum(idx, 0)], np.nan)
+    ls = np.where(ok, ls_d[np.maximum(idx, 0)], np.nan)
+    return lf, ls
+
+
+def adaptive_trend(c, seed=None, lengths=None):
     """Spec 2.6 (APPROXIMATE). Two exponential averages whose length changes
     each bar. Starts at the first bar where the lengths exist (one year in).
-    seed (start, fast0, slow0) starts the lines from known values."""
-    lf, ls = adaptive_lengths(c)
+    seed (start, fast0, slow0) starts the lines from known values. lengths
+    (fast, slow) per bar replace the daily formula (4 hour bars)."""
+    lf, ls = adaptive_lengths(c) if lengths is None else lengths
     n = len(lf)
     ok = np.flatnonzero(~(np.isnan(lf) | np.isnan(ls)))
     if not len(ok):
@@ -141,8 +171,9 @@ def adaptive_trend(c, seed=None):
     return (f, s) + cross(f, s)
 
 
-def blocks(h, l, c):
-    """Everything the search needs for one name, from daily bars alone.
+def blocks(h, l, c, four_hour=False):
+    """Everything the search needs for one name, from daily bars alone, or
+    from 4 hour bars with four_hour=True (see the top of the file).
 
     Returns dict:
       long   bool array (n, 7): the events of spec 6.1 in EVENTS order
@@ -154,7 +185,7 @@ def blocks(h, l, c):
     c = np.asarray(c, float)
     n = len(c)
     ind = at.indicator(h, l, c)
-    line = mr_line(c)
+    line = mr_line(c, norm=MR_NORM_4H if four_hour else MR_NORM)
     up, lo = envelope(c)
     _, _, st_t, fl_t = trend_model(c, "tight")
     _, _, st_l, fl_l = trend_model(c, "loose")

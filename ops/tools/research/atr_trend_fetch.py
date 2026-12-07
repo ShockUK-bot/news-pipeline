@@ -16,6 +16,13 @@ Usage:
         2022-09-01 for the N (default 300) names with the highest mean daily
         dollar volume over the test window, plus SPY. One file per name, so
         a rerun resumes.
+    atr_trend_fetch.py m30all DAILY.pkl M30_DIR START END [JOBS]
+        the same 30 minute bars from START to END for EVERY name that has at
+        least one liquid day in DAILY.pkl (previous close >= 5 and ADV20 >= 25
+        million dollars), plus SPY: the 4 hour combination search. The list
+        is not chosen by later liquidity; the search decides point in time.
+        One file per name, so a rerun resumes; a name that fails is logged
+        and left for the rerun. JOBS names at a time (default 12).
 """
 import asyncio
 import json
@@ -116,29 +123,50 @@ async def daily(out, assets_out, start=D_START, end=END, limit=None):
     print("done", len(df), df.sym.nunique(), flush=True)
 
 
-async def m30(daily_path, folder, n):
-    d = pd.read_pickle(daily_path)
-    w = d[(d.d >= WIN_START) & (d.sym != "SPY")]
-    days = w.d.nunique()
-    rank = (w.c * w.v).groupby(w.sym).sum().div(days).sort_values(ascending=False)
-    syms = ["SPY"] + list(rank.index[:n])
+def liquid_names(daily_path):
+    """Every name with at least one day of previous close >= 5 and ADV20 >= 25
+    million dollars (the first two universe tests, point in time)."""
+    d = pd.read_pickle(daily_path).sort_values(["sym", "d"])
+    g = d.groupby("sym", sort=False)
+    pc = g["c"].shift(1)
+    adv = (d["c"] * d["v"]).groupby(d["sym"], sort=False).transform(lambda s: s.shift(1).rolling(20).mean())
+    ok = (pc >= 5) & (adv >= 25e6) & (d.sym != "SPY")
+    return sorted(d.sym[ok].unique())
+
+
+async def m30(daily_path, folder, n, start=M_START, end=END, jobs=6):
     os.makedirs(folder, exist_ok=True)
+    if n is None:
+        syms = ["SPY"] + liquid_names(daily_path)
+        print("symbols", len(syms), "every name with a liquid day", start, "to", end, flush=True)
+    else:
+        d = pd.read_pickle(daily_path)
+        w = d[(d.d >= WIN_START) & (d.sym != "SPY")]
+        days = w.d.nunique()
+        rank = (w.c * w.v).groupby(w.sym).sum().div(days).sort_values(ascending=False)
+        syms = ["SPY"] + list(rank.index[:n])
+        print("symbols", len(syms), "least liquid mean dollar volume", f"{rank.iloc[n - 1]:,.0f}", flush=True)
+    plan = os.path.join(folder, "plan.json")
+    if os.path.exists(plan) and json.load(open(plan)) != [start, end]:
+        sys.exit(f"{folder} holds a fetch for other dates; use a new folder")
+    json.dump([start, end], open(plan, "w"))
     json.dump(syms, open(os.path.join(folder, "symbols.json"), "w"))
-    print("symbols", len(syms), "least liquid mean dollar volume", f"{rank.iloc[n - 1]:,.0f}", flush=True)
     # Alpaca pages by the underlying minute bars (10,000 a page, about 19 days of a liquid
     # name whatever the timeframe), so this is about 90 pages a name. Six names at a time,
     # no pause inside a name: about 10 requests a second against a limit of 10,000 a minute.
-    sem = asyncio.Semaphore(6)
+    sem = asyncio.Semaphore(jobs)
+    failed = []
 
     async def one(client, sym):
         path = os.path.join(folder, f"m30_{sym}.pkl")
         if os.path.exists(path):
             return
         async with sem:
+          try:
             cols = {k: [] for k in ("t", "o", "h", "l", "c")}
             token = None
             while True:
-                p = {"symbols": sym, "timeframe": "30Min", "start": M_START, "end": END + "T23:59:00Z",
+                p = {"symbols": sym, "timeframe": "30Min", "start": start, "end": end + "T23:59:00Z",
                      "limit": 10000, "adjustment": "split", "feed": FEED}
                 if token:
                     p["page_token"] = token
@@ -158,10 +186,13 @@ async def m30(daily_path, folder, n):
             df["t"] = df["t"].dt.tz_localize(None).astype("datetime64[ns]")
             df.to_pickle(path + ".tmp"); os.replace(path + ".tmp", path)
             print(sym, len(df), flush=True)
+          except Exception as e:                # left for the rerun
+            failed.append(sym)
+            print("FAILED", sym, repr(e)[:120], flush=True)
 
     async with httpx.AsyncClient(headers=H, timeout=90) as client:
         await asyncio.gather(*(one(client, s) for s in syms))
-    print("done", flush=True)
+    print("done" if not failed else f"INCOMPLETE, {len(failed)} names failed, run again", flush=True)
 
 
 if __name__ == "__main__":
@@ -169,5 +200,8 @@ if __name__ == "__main__":
         asyncio.run(daily(sys.argv[2], sys.argv[3], *sys.argv[4:7]))
     elif sys.argv[1] == "m30":
         asyncio.run(m30(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 300))
+    elif sys.argv[1] == "m30all":
+        asyncio.run(m30(sys.argv[2], sys.argv[3], None, sys.argv[4], sys.argv[5],
+                        int(sys.argv[6]) if len(sys.argv) > 6 else 12))
     else:
         sys.exit(__doc__)
