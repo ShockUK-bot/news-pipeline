@@ -192,3 +192,107 @@ def test_random_reference_draws_names_eligible_on_the_same_bar(four_hour):
     sig = np.array([store[0]["ts"][np.flatnonzero(store[0]["vol"])[10]]])
     r, e = cs.reference(store, (days, start, ni, bi), 1, sig, [8], 1)
     assert len(r) == cs.REF_PER
+
+
+# --------------------------------------------------------------------------
+# Analysis B (deep pullback) and the reference rule
+# --------------------------------------------------------------------------
+csb = _load("combo_search_4h_b", ROOT / "ops" / "tools" / "research" / "combo_search.py")
+b_tests = _load("b_engine_tests", ROOT / "tests" / "unit" / "test_combo_search.py")
+b_tests.cs = csb
+
+
+@pytest.fixture(scope="module")
+def analysis_b(four_hour, tmp_path_factory):
+    names, _, _ = four_hour
+    d = tmp_path_factory.mktemp("b")
+    src, out = str(d / "a.pkl"), str(d / "b.pkl")
+    pickle.dump(list(names.values()), open(src, "wb"))
+    json.dump(dict(cs.FOUR_HOUR, train=["2020-07-01", "2023-06-01"], valid=["2023-06-01", cs.HOLD_START]),
+              open(src + ".meta.json", "w"))
+    csb.build_store_deep(src, out)
+    csb.use_store(out)
+    return pickle.load(open(out, "rb")), list(names.values())
+
+
+def test_deep_dot_is_a_neutral_dot_at_or_beyond_one_and_a_half(tsla):
+    line = sb.mr_line(tsla.c.values, norm=100)
+    for side in (-1, 1):
+        dots = sb.mr_dots(line, 0.25, 30, side)
+        deep = sb.deep_dots(line, side)
+        assert deep.sum() > 5 and not (deep & ~dots).any()
+        assert (side * line[deep] >= 1.5).all() and (side * line[dots & ~deep] < 1.5).all()
+    # the vendor's own plotted buy dots at or below minus 1.5, after the warm up
+    theirs = tsla.mr_buy.notna().values & (tsla.mr.values <= -1.5)
+    assert (sb.deep_dots(line, -1)[600:] == theirs[600:]).mean() > 0.999
+
+
+def test_analysis_b_has_896_rules_with_only_the_deep_dot_as_stretch(analysis_b):
+    assert len(csb.COLS) == 28 and csb.n_rules() == 896 and (csb.MIN_TRAIN, csb.MIN_VALID) == (150, 50)
+    for k in csb.COLS:
+        s, kk = csb.SK[k]
+        assert 0 in s and not {1, 2} & set(s) and set(s) & set(sb.TURN) and 2 <= kk <= len(s)
+    assert csb.rule_name(csb.rule_id(csb.COLS[0], 0, 0, 0)).startswith("mr_dot_deep+")
+    assert cs.COLS is None and cs.MIN_TRAIN == 300 and cs.EVENT_NAMES[0] == "mr_dot_n30"     # analysis A untouched
+
+
+def test_analysis_b_store_changes_the_stretch_events_and_nothing_else(analysis_b):
+    b, a = analysis_b
+    for nb, na in zip(b, a):
+        line = sb.mr_line(na["c"], norm=100)
+        for side in (1, -1):
+            assert (nb["ev"][side][:, 0] == (na["ev"][side][:, 0] & (line <= -1.5 if side == 1 else line >= 1.5))).all()
+            assert not nb["ev"][side][:, 1:3].any() and (nb["ev"][side][:, 3:] == na["ev"][side][:, 3:]).all()
+        assert (nb["state"] == na["state"]).all() and (nb["vol"] == na["vol"]).all() and (nb["o"] == na["o"]).all()
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_analysis_b_engine_matches_the_slow_simulation(analysis_b, side):
+    b, _ = analysis_b
+    rng = np.random.default_rng(13)
+    total = 0
+    for nm in b:
+        rid, i, x, ret, ex = csb.name_trades(nm, side, nm["vol"], cols=csb.COLS)
+        assert set(csb.rule_parts(int(r))[0] for r in np.unique(rid)) <= set(csb.COLS)
+        ids = [csb.rule_id(k, wi, e, st) for k in csb.COLS for wi in range(4) for e in range(4) for st in (0, 1)]
+        for r in rng.choice(ids, 60, replace=False):
+            want = b_tests.slow(nm, side, nm["vol"], int(r))
+            k = np.flatnonzero(rid == r)
+            k = k[np.argsort(i[k])]
+            assert [(int(p), int(q)) for p, q in zip(i[k], x[k])] == [(p, q) for p, q, _, _ in want], csb.rule_name(r)
+            assert np.allclose(ret[k], [w[2] for w in want])
+            total += len(want)
+    assert total > 20
+
+
+def test_reference_rule_reproduces_the_design_chat_figures_on_the_vendor_signals(tsla):
+    """Displayed Buy (wait 20) with a buy dot on bars i - 19 .. i, entry next open, exit at the open after the
+    next displayed Sell, closed trades, July 2023 on: A 16 trades median +9.0 percent, B 7 trades median +8.6."""
+    a = pd.read_csv(ROOT / "tests" / "fixtures" / "atr_trend" / "TSLA_4H_medium.csv")
+    d = tsla.iloc[len(tsla) - len(a):].reset_index(drop=True)
+    assert (d.t.values == a.time.values).all()
+    buy, sell, o = a.Buy.values > 0, a.Sell.values > 0, a.open.values
+    for dot, n_want, med_want in ((d.mr_buy.notna().values, 16, 9.0), (d.mr_buy.notna().values & (d.mr.values <= -1.5), 7, 8.6)):
+        r = []
+        for i in np.flatnonzero(buy):
+            js = np.flatnonzero(sell[i + 1:])
+            if dot[max(i - 19, 0):i + 1].any() and len(js) and i + js[0] + 2 < len(a):
+                r.append(o[i + js[0] + 2] / o[i + 1] - 1)
+        assert len(r) == n_want and abs(100 * np.median(r) - med_want) < 0.06
+
+
+def test_reference_rule_engine_fills_at_the_next_open_and_exits_after_the_next_sell(four_hour):
+    names, _, _ = four_hour
+    nm = names["A"]
+    i, x, ret, ex = cs.atr_dot_trades(nm, False, nm["liq"])
+    acc = sb.at.accept(sb.at.indicator(nm["h"], nm["l"], nm["c"])["flip"], 20)
+    dot = sb.mr_dots(sb.mr_line(nm["c"], norm=100), 0.25, 30, -1)
+    assert len(i) > 10
+    for a_, b_, r in zip(i, x, ret):
+        assert acc[a_] == 1 and dot[a_ - 19:a_ + 1].any() and nm["liq"][a_]
+        sells = np.flatnonzero(acc[a_ + 1:] == -1)
+        if len(sells) and a_ + sells[0] + 2 < nm["n"]:
+            assert b_ == a_ + sells[0] + 2 and np.isclose(r, nm["o"][b_] / nm["o"][a_ + 1] - 1 - cs.COST)
+    deep = cs.atr_dot_trades(nm, True, nm["liq"])[0]
+    assert 0 < len(deep) < len(i) and set(deep) <= set(i)
+    assert (nm["t"][cs.atr_dot_trades(nm, False, nm["liq"], before=cs.HOLD_START)[0] + 1] < np.datetime64(cs.HOLD_START)).all()

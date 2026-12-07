@@ -17,6 +17,20 @@ Usage:
         (first two thirds and last third of the sessions before 2025-01-01).
         Every other mode reads that file when it is beside the store, so the
         commands below are the same for daily and 4 hour stores.
+    combo_search.py deep4h STORE.pkl STORE_B.pkl
+        ANALYSIS B of the 4 hour search (deep pullback), from a 4 hour store:
+        the Stretch group holds ONE event, mr_dot_deep, a neutral dot
+        (suppression 30) whose line value on the dot bar is at or below
+        minus 1.5 (short side: a sell dot at or above plus 1.5). Entry sets
+        are mr_dot_deep with one to three Turn events: 896 rules. Minimum
+        counts 150 train and 50 validation trades. The threshold is fixed.
+        Everything else is unchanged; the meta file beside STORE_B.pkl
+        carries the analysis, so the commands below are the same.
+    combo_search.py atrdot STORE.pkl [SYMBOL]
+        reference only, selects nothing: the ATR model's displayed Buy
+        signal (wait 20 bars) with a neutral buy dot in the prior 20 bars,
+        exit at the next displayed Sell signal, with the standard dot (A)
+        and the deep dot (B), entries before 2025-01-01.
     combo_search.py search STORE.pkl OUT_DIR long|short [SHUFFLES] [JOBS]
         the real search on train and validation, then SHUFFLES (default 200)
         searches on shuffled events (spec 9.5). Appends one line per finished
@@ -145,10 +159,24 @@ def rule_parts(rid):
     return sk, wi, e, stop
 
 
+EVENT_NAMES = list(sb.EVENTS)
+COLS = None                        # Analysis B: the entry sets searched (None: all of them)
+DEEP_LEVEL = 1.5
+
+
+def deep_cols():
+    """Analysis B: entry sets with event 0 (there mr_dot_deep) and no other Stretch event."""
+    return [k for k, (s, _) in enumerate(SK) if 0 in s and 1 not in s and 2 not in s]
+
+
+def n_rules():
+    return N_RULES if COLS is None else len(COLS) * NW * NE * 2
+
+
 def rule_name(rid):
     sk, wi, e, stop = rule_parts(int(rid))
     s, k = SK[sk]
-    return f"{'+'.join(sb.EVENTS[i] for i in s)} | {k} of {len(s)} in {WINDOWS[wi]} | exit {sb.EXITS[e]} | stop {'on' if stop else 'off'}"
+    return f"{'+'.join(EVENT_NAMES[i] for i in s)} | {k} of {len(s)} in {WINDOWS[wi]} | exit {sb.EXITS[e]} | stop {'on' if stop else 'off'}"
 
 
 def short_name(text):
@@ -322,16 +350,42 @@ def build_store_4h(daily_path, assets_path, m30_dir, out_path):
     print(f"periods: {json.dumps(meta)}", flush=True)
 
 
+def build_store_deep(src_path, out_path):
+    names = pickle.load(open(src_path, "rb"))
+    meta = json.load(open(src_path + ".meta.json"))
+    assert meta["tf"] == "4h" and "analysis" not in meta
+    count = {1: [0, 0], -1: [0, 0]}
+    for nm in names:
+        line = sb.mr_line(nm["c"], norm=sb.MR_NORM_4H)
+        for side in (1, -1):
+            ev = nm["ev"][side].copy()
+            deep = sb.deep_dots(line, -side, DEEP_LEVEL)
+            assert not (deep & ~ev[:, 0]).any()             # a deep dot is one of the stored neutral dots
+            count[side][0] += int(ev[:, 0].sum()); count[side][1] += int(deep.sum())
+            ev[:, 0] = deep
+            ev[:, 1:3] = False
+            nm["ev"][side] = ev
+    pickle.dump(names, open(out_path + ".tmp", "wb"), protocol=4)
+    os.replace(out_path + ".tmp", out_path)
+    meta.update(analysis="B", deep=DEEP_LEVEL, min_train=150, min_valid=50)
+    json.dump(meta, open(out_path + ".meta.json", "w"), indent=1)
+    print(f"analysis B store: {len(names)} names; neutral buy dots {count[1][0]:,}, of them deep {count[1][1]:,}; "
+          f"neutral sell dots {count[-1][0]:,}, of them deep {count[-1][1]:,}; rules {len(deep_cols()) * NW * NE * 2}")
+
+
 def use_store(store_path):
     """A 4 hour store has STORE.pkl.meta.json beside it: windows, shuffle
     offsets and periods come from there. A daily store has none."""
-    global WINDOWS, TRAIN, VALID, SHUFFLE_LO, SHUFFLE_HI
+    global WINDOWS, TRAIN, VALID, SHUFFLE_LO, SHUFFLE_HI, COLS, MIN_TRAIN, MIN_VALID
     p = store_path + ".meta.json"
     if os.path.exists(p):
         m = json.load(open(p))
         WINDOWS, TRAIN, VALID = tuple(m["windows"]), tuple(m["train"]), tuple(m["valid"])
         SHUFFLE_LO, SHUFFLE_HI = m["shuffle"]
         assert VALID[1] == HOLD_START and len(WINDOWS) == NW
+        if m.get("analysis") == "B":
+            COLS, MIN_TRAIN, MIN_VALID = deep_cols(), m["min_train"], m["min_valid"]
+            EVENT_NAMES[0] = "mr_dot_deep"
 
 
 def bar_key(nm):
@@ -486,7 +540,7 @@ def one_run(args):
         off = int(rng.integers(SHUFFLE_LO, SHUFFLE_HI + 1)) if k else 0
         if not (k == 0 or use(nm, side)):
             continue
-        rid, i, x, ret, ex = name_trades(nm, side, nm["vol"], before=HOLD_START, offset=off)
+        rid, i, x, ret, ex = name_trades(nm, side, nm["vol"], before=HOLD_START, offset=off, cols=COLS)
         if not len(rid):
             continue
         d = nm["t"][i + 1]
@@ -554,6 +608,8 @@ def run_search(store_path, out_dir, side, shuffles=200, jobs=8):
             "store_mtime": int(os.path.getmtime(store_path)), "rules": N_RULES}
     if WINDOWS != (3, 5, 10, 20):
         meta.update(windows=list(WINDOWS), train=list(TRAIN), valid=list(VALID), shuffle=[SHUFFLE_LO, SHUFFLE_HI])
+    if COLS is not None:
+        meta.update(analysis="B", rules=n_rules(), min_train=MIN_TRAIN, min_valid=MIN_VALID)
     if os.path.exists(meta_path):
         if json.load(open(meta_path)) != meta:
             sys.exit(f"{out_dir} holds runs from a different side, store or grid; use a new folder")
@@ -565,7 +621,7 @@ def run_search(store_path, out_dir, side, shuffles=200, jobs=8):
     else:
         os.nice(19)
         STORE = pickle.load(open(store_path, "rb"))
-        log(out_dir, f"start: {N_RULES} rules, {len(STORE)} names, 1 real run + {shuffles} shuffled runs, "
+        log(out_dir, f"start: {n_rules()} rules, {len(STORE)} names, 1 real run + {shuffles} shuffled runs, "
                      f"{len(todo)} still to do, {jobs} at a time")
         with Pool(jobs) as pool:
             for _ in pool.imap_unordered(one_run, [(side, k, out_dir) for k in todo]):
@@ -704,7 +760,7 @@ def run_select(store_path, out_dir, side, finalists_path):
         dist[key] = v
     p95 = float(np.nanpercentile(dist["best_valid_median_top20"], 95)) if len(sh) else float("nan")
     p95_any = float(np.nanpercentile(dist["best_valid_median_any_rule"], 95)) if len(sh) else float("nan")
-    print(f"rules searched: {N_RULES}; rules with any train trade: {int((st['tr_n'] > 0).sum())}; "
+    print(f"rules searched: {n_rules()}; rules with any train trade: {int((st['tr_n'] > 0).sum())}; "
           f"rules passing the train filter (9.3): {n_pass}")
     print(f"real run: best validation median among the train top 20 "
           f"{100 * runs[0]['best_valid_median_top20']:+.2f}, among all rules {100 * runs[0]['best_valid_median_any_rule']:+.2f}")
@@ -761,7 +817,7 @@ def run_select(store_path, out_dir, side, finalists_path):
         b = with_reference(store, index_l, side, t[t.valid], 8500 + rid, side == -1)
         print(f"    full liquid universe, train: {fmt(a)}\n    full liquid universe, valid: {fmt(b)}")
         liq_rows.append({"rid": rid, "train": a, "valid": b})
-    json.dump({"side": "long" if side == 1 else "short", "rules_searched": N_RULES, "train_pass": n_pass,
+    json.dump({"side": "long" if side == 1 else "short", "rules_searched": n_rules(), "train_pass": n_pass,
                "shuffle_p95_top20": p95, "shuffle_p95_any_rule": p95_any, "shuffles": len(sh),
                "finalists": [{"rid": r, "rule": label(r), "beats_shuffle_p95": beat[r]} for r in chosen]},
               open(finalists_path, "w"), indent=1)
@@ -778,10 +834,10 @@ def run_near(store_path, out_dir, side):
     label = (lambda r: rule_name(r)) if side == 1 else (lambda r: short_name(rule_name(r)))
     q = lambda a: " ".join(f"{x:+.2f}" for x in np.nanpercentile(a, [0, 5, 25, 50, 75, 95, 100]))
     big, vb = n >= MIN_TRAIN, vn >= MIN_VALID
-    print(f"rules {N_RULES}; with {MIN_TRAIN} train trades {int(big.sum())}; of those train mean excess above zero "
+    print(f"rules {n_rules()}; with {MIN_TRAIN} train trades {int(big.sum())}; of those train mean excess above zero "
           f"{int((big & (mean > 0)).sum())}, monthly t of {MIN_T:g} or more {int((big & (t >= MIN_T)).sum())}, both "
           f"{int((big & (mean > 0) & (t >= MIN_T)).sum())}")
-    print("across rules with 300 train trades, lowest, 5th, 25th, 50th, 75th, 95th percentile, highest:")
+    print(f"across rules with {MIN_TRAIN} train trades, lowest, 5th, 25th, 50th, 75th, 95th percentile, highest:")
     print(f"  train mean excess percent   {q(100 * mean[big])}")
     print(f"  train median excess percent {q(100 * med[big])}")
     print(f"  train monthly t             {q(t[big])}")
@@ -811,6 +867,53 @@ def run_near(store_path, out_dir, side):
                   f"  not easy to borrow, valid: {fmt(row['valid_not_etb'])}")
         rows.append(row)
     json.dump(rows, open(os.path.join(out_dir, "near.json"), "w"), indent=1)
+
+
+def atr_dot_trades(nm, deep, elig, before=None, after=None, lookback=20):
+    """Reference rule, one name: displayed ATR Buy signal (wait 20) on bar i
+    with a buy dot on one of the bars i - lookback + 1 .. i; entry at the open
+    of i + 1; exit at the open after the next displayed Sell signal (the last
+    close when none). Returns (i, x, ret, ex)."""
+    n, o, c = nm["n"], nm["o"], nm["c"]
+    acc = sb.at.accept(sb.at.indicator(nm["h"], nm["l"], c)["flip"], sb.at.WAIT["medium"])
+    line = sb.mr_line(c, norm=sb.MR_NORM_4H if "ts" in nm else sb.MR_NORM)
+    dot = sb.deep_dots(line, -1, DEEP_LEVEL) if deep else sb.mr_dots(line, sb.MR_THRESHOLD["neutral"], 30, -1)
+    cs_ = np.r_[0, np.cumsum(dot)]
+    ar = np.arange(n)
+    seen = (cs_[ar + 1] - cs_[np.maximum(ar + 1 - lookback, 0)]) > 0
+    ok = (acc == 1) & seen & elig
+    ok[n - 1] = False
+    if before is not None:
+        ok[:n - 1] &= nm["t"][1:] < np.datetime64(before)
+    if after is not None:
+        ok[:n - 1] &= nm["t"][1:] >= np.datetime64(after)
+    i = np.flatnonzero(ok)
+    j = next_flip(acc, 1)[i]
+    done = j + 1 < n
+    x = np.where(done, j + 1, n - 1)
+    raw = np.where(done, o[x], c[n - 1]) / o[i + 1] - 1.0
+    sret = np.where(done, nm["spo"][x], nm["spc"][n - 1]) / nm["spo"][i + 1] - 1.0
+    return i, x, raw - COST, raw - sret - COST
+
+
+def run_atr_dot(store_path, symbol=None):
+    store = pickle.load(open(store_path, "rb"))
+    index = date_index(store, "vol")
+    print("reference only, selects nothing: displayed ATR Buy (wait 20) with a neutral buy dot in the prior 20 bars, "
+          "exit at the next displayed Sell; entries before " + HOLD_START)
+    for deep, tag in ((False, "A standard dot"), (True, "B deep dot")):
+        parts = []
+        for ni, nm in enumerate(store):
+            if symbol and nm["sym"] != symbol:
+                continue
+            i, x, ret, ex = atr_dot_trades(nm, deep, nm["vol"], before=HOLD_START)
+            keep = nm["t"][i + 1] >= np.datetime64(TRAIN[0])
+            if keep.any():
+                parts.append(pd.DataFrame({"name": ni, "i": i[keep], "x": x[keep], "ret": ret[keep], "ex": ex[keep],
+                                           "valid": nm["t"][i[keep] + 1] >= np.datetime64(VALID[0])}))
+        tr = pd.concat(parts) if parts else pd.DataFrame(columns=["name", "i", "x", "ret", "ex", "valid"])
+        for label, t in (("train", tr[~tr.valid.astype(bool)]), ("valid", tr[tr.valid.astype(bool)])):
+            print(f"{tag}, {symbol or 'volatile universe'}, {label}: {fmt(with_reference(store, index, 1, t, 6000 + deep))}")
 
 
 def run_holdout(store_path, out_dir, side, finalists_path):
@@ -868,7 +971,7 @@ def run_holdout(store_path, out_dir, side, finalists_path):
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     side = {"long": 1, "short": -1}.get(sys.argv[4]) if len(sys.argv) > 4 else None
-    if mode in ("search", "select", "near", "holdout"):
+    if mode in ("search", "select", "near", "holdout", "atrdot"):
         use_store(sys.argv[2])
     if mode == "count":
         by = {n: sum(1 for s, k in SK if len(s) == n) for n in (2, 3, 4)}
@@ -879,6 +982,10 @@ if __name__ == "__main__":
         build_store(sys.argv[2], sys.argv[3], sys.argv[4])
     elif mode == "events4h":
         build_store_4h(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    elif mode == "deep4h":
+        build_store_deep(sys.argv[2], sys.argv[3])
+    elif mode == "atrdot":
+        run_atr_dot(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
     elif mode == "search":
         run_search(sys.argv[2], sys.argv[3], side, int(sys.argv[5]) if len(sys.argv) > 5 else 200,
                    int(sys.argv[6]) if len(sys.argv) > 6 else 8)

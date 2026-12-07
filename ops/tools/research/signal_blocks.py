@@ -125,6 +125,15 @@ def mr_dots(line, threshold, suppress, side):
     return out
 
 
+def deep_dots(line, side, level=1.5, threshold=MR_THRESHOLD["neutral"], suppress=30):
+    """Analysis B of the 4 hour search: a neutral dot (suppression 30) whose
+    line value on the dot bar is at or beyond level. side -1: buy dots at or
+    below minus level. side +1: sell dots at or above plus level."""
+    line = np.asarray(line, float)
+    with np.errstate(invalid="ignore"):
+        return mr_dots(line, threshold, suppress, side) & (side * line >= level)
+
+
 def adaptive_lengths(c):
     """Spec 2.6 (APPROXIMATE). Fast and slow length per bar, daily bars."""
     c = pd.Series(np.asarray(c, float))
