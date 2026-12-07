@@ -1,6 +1,6 @@
-# Current state 2026-12-07 (Monday, 14:10 CT, market open)
+# Current state 2026-12-07 (Monday, 14:35 CT, market open)
 
-Adds to `claude_current-state-2026-12-05.md`, which still holds the account, performance, defects and rollback sections. The only changes since that file are three pieces of research: the signal combination search on 4 hour bars, the ATR signal setup with four fixed rules, and the exit study on that setup. Account and performance figures were not refreshed in this session: the market session of 2026-12-07 is still running.
+Adds to `claude_current-state-2026-12-05.md`, which still holds the account, performance, defects and rollback sections. The only changes since that file are four pieces of research: the signal combination search on 4 hour bars, the ATR signal setup with four fixed rules, the exit study on that setup, and the rotation test (fund rotation and basket rotation). Account and performance figures were not refreshed in this session: the market session of 2026-12-07 is still running.
 
 ## Version live
 
@@ -40,6 +40,16 @@ Full write up: `claude_atr-setup-exit-study-2026-12-07.md`. Ian's question after
 * Part 3, seven exits (ATR sell, adaptive trend down, both, first sell dot, 40 bars, 120 bars, ATR sell with a 10 percent stop): none passes stage 1. Mean excess is negative for every exit in both periods (-0.17 to -0.36 train, -0.18 to -1.36 validation). The sell dot exit lifts winners to 63 percent and the median to about +1 percent with a mean still behind SPY and behind random. The stop cuts deep drawdowns from 30 percent of trades to 8 percent and worsens the median.
 * List of passed exits frozen as empty in commit d25a681. The holdout from 2025-01-01 is still untouched.
 
+## Rotation test, two arms, 2026-12-07: FAIL, with one thing worth knowing
+
+Full write up: `claude_rotation-test-review-2026-12-07.md`, charts `claude_rotation-test-A1-2026-12-07.svg` and `claude_rotation-test-A2-2026-12-07.svg`. Spec: `design_rotation-test-spec-2026-12-07.md` (commit 8875d69). Script `ops/tools/research/rotation.py`, tests `tests/unit/test_rotation.py`, fund bars with dividends in `/home/trader/research/rotation/funds_all.pkl` (22 funds, 2016-01-04 on; Alpaca has nothing earlier).
+
+* Arm A, top three funds by trend, monthly. `A1` sectors: 11.7 percent a year against SPY 18.1 in 2017 to 2021, 9.4 against 8.9 in 2022 to 2024. `A2` asset classes: 14.6 and 6.6. Both fail on return. Both have a much shallower worst fall (`A2` 16 and 11 percent against SPY 34 and 25). `A2` beats its own list at equal weight by 4 to 5 points a year and 60/40 by 2 to 3 in both periods, so the ranking works as risk control, not as a way to out earn SPY.
+* Arm B, selling 20 percent of the most stretched stock in a basket of five volatile stocks into the least stretched, weekly, with trend lines that use past prices only. 2,400 random baskets a period: level with holding on the median, half ahead, drawdown 2 to 5 points deeper. Recent winner baskets (12 a period) look better on average but no variant reaches t of 2; `B_lead_proj` meets eight of nine conditions.
+* Hindsight reference: on the vendor's example basket holding made +482 percent, honest rotation +388, rotation with the vendor's style of line fitted to the whole window +1,054. The vendor's rotation edge is entirely the hindsight line.
+* List of passed variants frozen as empty in commit 612f815. The holdout from 2025-01-01 is still untouched.
+* Nothing was built in `src/`.
+
 ## Other notes from this session
 
 * The 300 name 30 minute files of the ATR study were copied from a temporary folder to `/home/trader/research/atr/m30/`.
@@ -51,6 +61,8 @@ Full write up: `claude_atr-setup-exit-study-2026-12-07.md`. Ian's question after
 Combinations of the decoded TradingView blocks on 4 hour bars (mean reversion dots with window 100, also with the deep dot at 1.5 alone as the stretch event, envelope breach, raw ATR flip, trend model crosses, adaptive trend) within 3 to 20 sessions with a trend flip exit, 5,568 rules per side, volatile liquid names, 2017 to 2024.
 
 The displayed ATR Buy and Sell signals (wait 20) on 4 hour bars as entry and exit, alone and with a mean reversion dot, a deep dot or the adaptive trend, long and short, volatile liquid names, 2017 to 2024 (works on TSLA, not on the universe); the same entry with seven different exits and at fixed horizons of 10 to 120 bars.
+
+Monthly rotation into the three strongest of ten sector funds or eleven asset class funds, 2017 to 2024 (lower return than SPY, about half the drawdown). Weekly rotation toward the laggard inside baskets of five volatile stocks with honest trend lines, 2018 to 2024 (level with holding).
 
 ## Rollback
 

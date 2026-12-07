@@ -669,8 +669,8 @@ def chart_svg(title, dates, curves, split):
             s.append(f'<text x="{X(i):.1f}" y="{h - mb + 18}" font-size="11" text-anchor="middle" fill="{INK2}">{yr}</text>')
     k = int(np.searchsorted(ds.values, np.datetime64(split)))
     s.append(f'<line x1="{X(k):.1f}" x2="{X(k):.1f}" y1="{mt - 6}" y2="{h - mb}" stroke="{INK2}" stroke-width="1" stroke-dasharray="4 4"/>')
-    s.append(f'<text x="{X(k) - 6:.1f}" y="{mt - 10}" font-size="11" text-anchor="end" fill="{INK2}">train</text>')
-    s.append(f'<text x="{X(k) + 6:.1f}" y="{mt - 10}" font-size="11" fill="{INK2}">validation</text>')
+    s.append(f'<text x="{X(k) - 6:.1f}" y="{h - mb - 8}" font-size="11" text-anchor="end" fill="{INK2}">train</text>')
+    s.append(f'<text x="{X(k) + 6:.1f}" y="{h - mb - 8}" font-size="11" fill="{INK2}">validation</text>')
     ends = sorted(keys, key=lambda q: -ys[q][-1])
     ly, prev = {}, None
     for q in ends:                                   # direct labels, kept 15 px apart
