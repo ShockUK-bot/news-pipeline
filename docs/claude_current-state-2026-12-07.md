@@ -1,6 +1,6 @@
-# Current state 2026-12-07 (Monday, 13:40 CT, market open)
+# Current state 2026-12-07 (Monday, 14:10 CT, market open)
 
-Adds to `claude_current-state-2026-12-05.md`, which still holds the account, performance, defects and rollback sections. The only changes since that file are two pieces of research: the signal combination search on 4 hour bars and the ATR signal setup with four fixed rules. Account and performance figures were not refreshed in this session: the market session of 2026-12-07 is still running.
+Adds to `claude_current-state-2026-12-05.md`, which still holds the account, performance, defects and rollback sections. The only changes since that file are three pieces of research: the signal combination search on 4 hour bars, the ATR signal setup with four fixed rules, and the exit study on that setup. Account and performance figures were not refreshed in this session: the market session of 2026-12-07 is still running.
 
 ## Version live
 
@@ -31,6 +31,15 @@ Full write up: `claude_atr-signal-setup-review-2026-12-07.md`. Spec from the des
 * Lists of passed rules frozen as empty in commits a2b89ce (long) and 3524ea1 (short). The holdout from 2025-01-01 was not computed and is still untouched.
 * Nothing was built in `src/`.
 
+## ATR setup exit study 2026-12-07: it is not the exit
+
+Full write up: `claude_atr-setup-exit-study-2026-12-07.md`. Ian's question after the setup failed: is the exit to blame. Entry fixed at `S1`, long side, same universe and periods; code added to `ops/tools/research/atr_setup.py` with tests.
+
+* Part 1, no exit at all: at 10, 20, 40, 80 and 120 bars after entry, `S0` and `S1` entries lag SPY on mean and median in train and validation and are no better than random entries (monthly t between -1.6 and +0.9). The entry has no edge to keep.
+* Part 2, the baseline exit: the typical trade is up about 8 percent at its best close, down about 7 percent at its worst, and ends about 1 percent up. 42 to 46 percent of trades were up 10 percent at some close; about one in eight or nine of those closed at a loss.
+* Part 3, seven exits (ATR sell, adaptive trend down, both, first sell dot, 40 bars, 120 bars, ATR sell with a 10 percent stop): none passes stage 1. Mean excess is negative for every exit in both periods (-0.17 to -0.36 train, -0.18 to -1.36 validation). The sell dot exit lifts winners to 63 percent and the median to about +1 percent with a mean still behind SPY and behind random. The stop cuts deep drawdowns from 30 percent of trades to 8 percent and worsens the median.
+* List of passed exits frozen as empty in commit d25a681. The holdout from 2025-01-01 is still untouched.
+
 ## Other notes from this session
 
 * The 300 name 30 minute files of the ATR study were copied from a temporary folder to `/home/trader/research/atr/m30/`.
@@ -41,7 +50,7 @@ Full write up: `claude_atr-signal-setup-review-2026-12-07.md`. Spec from the des
 
 Combinations of the decoded TradingView blocks on 4 hour bars (mean reversion dots with window 100, also with the deep dot at 1.5 alone as the stretch event, envelope breach, raw ATR flip, trend model crosses, adaptive trend) within 3 to 20 sessions with a trend flip exit, 5,568 rules per side, volatile liquid names, 2017 to 2024.
 
-The displayed ATR Buy and Sell signals (wait 20) on 4 hour bars as entry and exit, alone and with a mean reversion dot, a deep dot or the adaptive trend, long and short, volatile liquid names, 2017 to 2024 (works on TSLA, not on the universe).
+The displayed ATR Buy and Sell signals (wait 20) on 4 hour bars as entry and exit, alone and with a mean reversion dot, a deep dot or the adaptive trend, long and short, volatile liquid names, 2017 to 2024 (works on TSLA, not on the universe); the same entry with seven different exits and at fixed horizons of 10 to 120 bars.
 
 ## Rollback
 
