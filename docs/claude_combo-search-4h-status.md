@@ -44,14 +44,18 @@ Every step is safe to repeat.
 
 The rules of the daily status note stand: the search never reads an entry on or after 2025-01-01, the holdout runs once and only on a committed finalists file, no constant is tuned and no rule is added after results are seen, and a rebuilt store means new result folders.
 
+## What is running
+
+Nothing. **The task is finished** (2026-12-07 12:50 CT). Both searches ran to the end, 201 of 201 runs each. Long: no rule passes the train filter. Short: eight rules pass the train filter and none survives validation. No finalists on either side, so the holdout was never computed. Review: `claude_combo-search-4h-review-2026-12-07.md`.
+
+Further commits: f8f8e3c (early close days have one bar), 3c4c24e (long finalists frozen: none), 392f7d6 (short finalists frozen: none).
+
 ## Progress list
 
-See the end of this file; it is updated at each milestone.
-
 * [x] Fetch script, 4 hour blocks, store builder, tests (commit 57cc87d)
-* [ ] Fetch of 30 minute bars
-* [ ] Bars checked against the two TSLA 4 hour fixture files
-* [ ] Event store and periods
-* [ ] Long search, selection, freeze, holdout
-* [ ] Short search, selection, freeze, holdout
-* [ ] Review
+* [x] Fetch of 30 minute bars: 2,960 files, 2016-01-04 to 2026-12-04, no failures
+* [x] Bars checked against the two TSLA 4 hour fixture files
+* [x] Event store (2,768 names) and periods: train 2017-03-14 to 2022-05-24, validation 2022-05-25 to 2024-12-31
+* [x] Long search (201 of 201 runs), 0 rules pass the train filter; finalists frozen: none, commit 3c4c24e; holdout not computed
+* [x] Short search (201 of 201 runs), 8 rules pass the train filter, none survives validation; finalists frozen: none, commit 392f7d6; holdout not computed
+* [x] Review written: `claude_combo-search-4h-review-2026-12-07.md`
