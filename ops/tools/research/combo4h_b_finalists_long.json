@@ -1,0 +1,9 @@
+{
+ "side": "long",
+ "rules_searched": 896,
+ "train_pass": 0,
+ "shuffle_p95_top20": -0.012081899761130166,
+ "shuffle_p95_any_rule": -0.005838251181402316,
+ "shuffles": 200,
+ "finalists": []
+}
