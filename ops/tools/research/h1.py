@@ -251,6 +251,9 @@ def month_diff_t(a, b):
 # ---------------------------------------------------------------- download
 def allowed_now(now=None):
     now = now or datetime.now(CT)
+    # H1_EARLY_DATE=YYYY-MM-DD: Ian's permission to start before 21:00 on that one Central date
+    if os.environ.get("H1_EARLY_DATE") == now.strftime("%Y-%m-%d") and now.hour >= 4:
+        return True
     return now.hour >= 21 or now.hour < 4
 
 
