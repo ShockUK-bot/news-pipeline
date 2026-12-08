@@ -281,6 +281,9 @@ def label_one(item, post=http_post):
 def in_window(now=None):
     """Weekdays 16:00 to 08:00 Central, and all of Saturday and Sunday."""
     now = now or datetime.now(CT)
+    # NEWSL_EARLY_DATE=YYYY-MM-DD: Ian's permission to send outside the window on that one Central date
+    if os.environ.get("NEWSL_EARLY_DATE") == now.strftime("%Y-%m-%d"):
+        return True
     return now.weekday() >= 5 or now.hour >= 16 or now.hour < 8
 
 

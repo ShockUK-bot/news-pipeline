@@ -203,3 +203,13 @@ def test_no_price_file_is_opened(monkeypatch, tmp_path):
     r = L.label_one(items[0], lambda it: GOOD)
     assert r["event_type"] == "contract_win"
     assert opened == [str(mem)]
+
+
+def test_dated_permission_opens_one_day_only(monkeypatch):
+    def at(ts):
+        return L.in_window(datetime.strptime(ts, "%Y-%m-%d %H:%M").replace(tzinfo=CT))
+    assert at("2026-12-08 10:00") is False
+    monkeypatch.setenv("NEWSL_EARLY_DATE", "2026-12-08")
+    assert at("2026-12-08 10:00") is True and at("2026-12-08 08:00") is True
+    assert at("2026-12-09 10:00") is False and at("2026-12-07 10:00") is False
+    assert at("2026-12-09 07:00") is True
