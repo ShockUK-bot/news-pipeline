@@ -37,4 +37,9 @@ Or the whole release: `git revert` the v0.32.3 commit, then the same restart.
 
 ## 6. Restart record
 
-Added after the restart (see the line below, in a later commit).
+Added in a later commit than the tag, so the tag and the tree differ by this section only.
+
+- 15:03 CT, before the restart: `journal.positions` 0 open, broker 0 positions, broker 0 open orders, no order submitted today.
+- 15:03:34 CT: `sudo -n systemctl restart c3-gate`. Nothing else was restarted or paused; the restart was timed between two watchdog checks (15:02 and 15:07).
+- 15:03:38 CT: started, `config version active` `7309a53c3859` (the v0.32.3 commit), `C3 up`.
+- 15:06 CT: `c3-gate` active, no restarts, heartbeat `gate` `OK` (`consuming signal.gate`) 6 seconds old, no error, traceback or exception line in its log since the restart.
