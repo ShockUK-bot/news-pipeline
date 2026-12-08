@@ -1,0 +1,7 @@
+{
+ "study": "long horizon study A",
+ "spec": "docs/design_long-horizon-data-and-fundamentals-spec-2026-12-08.md",
+ "cells": 15,
+ "final_month_rule": "close",
+ "passed": []
+}

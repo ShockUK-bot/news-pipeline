@@ -29,9 +29,10 @@ TRAIN = ("2016-04", "2021-12")
 VALID = ("2022-01", "2024-12")
 LIST_DAYS = ("2017-06", "2019-06", "2021-06", "2023-06")
 # The return of December 2024 needs the open of the first session of January 2025, which is locked.
-# The spec gives no rule for it. Ian's decision goes here: None = not decided (the study refuses to run),
-# "close" = mark that month at the close of 2024-12-31, "drop" = validation ends with November 2024.
-FINAL_MONTH = None
+# The spec gives no rule for it. Ian decided on 2026-12-08 ("use your recommendations for all three"):
+# "close" = that month is marked at the close of 2024-12-31. (None = the study refuses to run;
+# "drop" = validation would end with November 2024.)
+FINAL_MONTH = "close"
 
 
 # ------------------------------------------------------------------ marks

@@ -124,9 +124,14 @@ def build_quarters(first: list[tuple]) -> list[tuple]:
     return sorted((e, v, p) for e, (v, p) in out.items())
 
 
-def quarter_table(doc: dict) -> dict:
-    """-> dict(ends=[ordinal], sales=[(value, public)|None], op=[...], eps=[...])"""
+def quarter_table(doc: dict, *more: dict) -> dict:
+    """-> dict(ends=[ordinal], sales=[(value, public)|None], op=[...], eps=[...])
+    Further documents are earlier SEC numbers of the same company (amendment of 2026-12-08): their
+    figures are pooled before the first reported value of each period is chosen."""
     ex = extract(doc)
+    for d in more:
+        for m, rows in extract(d).items():
+            ex[m] += rows
     q = {m: {e: (v, p) for e, v, p in build_quarters(first_reported(ex[m]))} for m in METRICS}
     ends = sorted(set().union(*[set(q[m]) for m in METRICS]))
     merged: list[int] = []                            # ends of the three figures within 3 days are one quarter
@@ -142,6 +147,7 @@ def quarter_table(doc: dict) -> dict:
 def facts_stage():
     comp = json.load(open(f"{ROOT}/companies.json"))
     want = {int(c) for c in comp}
+    merged = {int(k): v for k, v in json.load(open(PIECES_JSON))["merged"].items()} if os.path.exists(PIECES_JSON) else {}
     out, missing, n = {}, 0, 0
     with zipfile.ZipFile(f"{F.SEC}/companyfacts.zip") as z:
         names = set(z.namelist())
@@ -153,7 +159,8 @@ def facts_stage():
                 doc = json.loads(z.read(name))
             except Exception:
                 missing += 1; continue
-            t = quarter_table(doc)
+            older = [json.loads(z.read(f"CIK{c:010d}.json")) for c in merged.get(cik, []) if f"CIK{c:010d}.json" in names]
+            t = quarter_table(doc, *older)
             if t["ends"]:
                 out[cik] = t
             n += 1
@@ -164,6 +171,7 @@ def facts_stage():
     with open(QUARTERS_PKL, "wb") as f:
         pickle.dump(out, f)
     F.log(f"FACTS DONE companies asked {len(want)}, no facts file {missing}, with quarters {len(out)}, "
+          f"companies with an earlier SEC number pooled {sum(1 for c in merged if c in out)}, "
           f"latest public date {iso(worst)}")
 
 
@@ -258,6 +266,34 @@ def claimants(first_ord: int, last_ord: int, companies: dict[int, list[int]]) ->
     return sorted(c for c, filed in companies.items() if any(lo <= f <= hi for f in filed))
 
 
+def resolve(who: list[int], info: dict[int, dict]) -> tuple[int, list[int], str] | None:
+    """Several companies claim one piece (amendment of 2026-12-08, Ian: use Claude's recommendations).
+    info: cik -> dict(source, filed=[ordinals]). -> (company that gets the piece, earlier SEC numbers of
+    the same company, rule used), or None when the piece is dropped.
+      1. Exactly one claimant is in the SEC's current ticker file: it wins over companies that only have
+         a candidate ticker. A candidate whose last filing is before the winner's first filing, and not
+         more than 200 days before it, is the same company under its earlier SEC number.
+      2. No claimant is in the current file: if they hold the ticker one after the other (each one's
+         last filing before the next one's first, not more than 200 days apart) they are one company,
+         named by its latest number. Otherwise the piece is dropped, as before."""
+    span = {c: (min(info[c]["filed"]), max(info[c]["filed"])) for c in who}
+    follows = lambda a, b: span[a][1] < span[b][0] and span[b][0] - span[a][1] <= CLAIM_DAYS
+    cur = [c for c in who if info[c].get("source") == "current"]
+    if len(cur) == 1:
+        chain, head = [], cur[0]
+        while True:
+            prev = [c for c in who if c not in chain and c != cur[0] and follows(c, head)]
+            if len(prev) != 1:
+                break
+            chain.append(prev[0]); head = prev[0]
+        return cur[0], chain, "current"
+    if not cur:
+        order = sorted(who, key=lambda c: span[c])
+        if all(follows(a, b) for a, b in zip(order, order[1:])):
+            return order[-1], order[:-1], "chain"
+    return None
+
+
 def load_raw(adj: str) -> dict[str, list[tuple]]:
     out = {}
     for p in sorted(glob.glob(f"{F.RAW}/{adj}/batch_*.pkl")):
@@ -273,7 +309,8 @@ def assemble(split: dict, alla: dict, comp: dict) -> tuple[pd.DataFrame, dict]:
     for cik, v in comp.items():
         if v["ticker"]:
             by_ticker[v["ticker"]][int(cik)] = [ordn(x) for x in v["filed"]]
-    frames, rec = [], dict(given=0, unclaimed=[], two_claims=[], no_bars=[])
+    info = {int(c): dict(source=v.get("source", "candidate"), filed=[ordn(x) for x in v["filed"]]) for c, v in comp.items()}
+    frames, rec = [], dict(given=0, unclaimed=[], two_claims=[], no_bars=[], merged={}, current_wins=[], chains=[])
     for sym in sorted(by_ticker):
         bars = [b for b in split.get(sym, []) if b[0] in pos]          # market sessions only; the lock is in `pos`
         if not bars:
@@ -286,7 +323,14 @@ def assemble(split: dict, alla: dict, comp: dict) -> tuple[pd.DataFrame, dict]:
             if len(who) == 0:
                 rec["unclaimed"].append([sym, first, last]); continue
             if len(who) > 1:
-                rec["two_claims"].append([sym, first, last, who]); continue
+                res = resolve(who, info)
+                if res is None:
+                    rec["two_claims"].append([sym, first, last, who]); continue
+                winner, older, rule = res
+                rec["current_wins" if rule == "current" else "chains"].append([sym, first, last, winner, older, len(who)])
+                if older:
+                    rec["merged"][winner] = sorted(set(rec["merged"].get(winner, [])) | set(older))
+                who = [winner]
             rows = [(who[0], sym, b[0], b[1], b[2], b[3], b[4], b[5], adj[b[0]][1], adj[b[0]][4])
                     for b in bars[a:z + 1] if b[0] in adj]
             frames.append(rows); rec["given"] += 1
@@ -317,6 +361,7 @@ def prices_stage():
     df.to_pickle(STORE)
     json.dump(rec, open(PIECES_JSON, "w"))
     F.log(f"PRICES DONE rows {len(df)}, companies {df.cik.nunique() - 1}, pieces given {rec['given']}, "
+          f"current file wins {len(rec['current_wins'])}, chains {len(rec['chains'])}, companies with an earlier number {len(rec['merged'])}, "
           f"unclaimed {len(rec['unclaimed'])}, two claims {len(rec['two_claims'])}, tickers without bars {len(rec['no_bars'])}, "
           f"last bar {df.d.max()}")
 
@@ -405,15 +450,19 @@ def report_stage():
           f"| of these, candidate ticker | {by_src['candidate']:,} |",
           f"| Companies whose bars end before {last_session} (recovered delisted) | {len(gone):,} |",
           f"| Pieces given to a company | {rec['given']:,} |",
+          f"| of these, several claimants, given to the one in the current ticker file | {len(rec['current_wins']):,} |",
+          f"| of these, several claimants holding the ticker one after the other, treated as one company | {len(rec['chains']):,} |",
+          f"| Companies whose figures include an earlier SEC number | {len(rec['merged']):,} |",
           f"| Pieces dropped, no company claims them | {len(rec['unclaimed']):,} |",
-          f"| Pieces dropped, two or more companies claim them | {len(rec['two_claims']):,} |",
+          f"| Pieces dropped, two or more companies claim them and neither rule applies | {len(rec['two_claims']):,} |",
           f"| Bars in the store (SPY included) | {len(df):,} |",
-          f"| First and last bar | {df.d.min()} and {df.d.max()} |", ""]
+          f"| First and last bar | {df.d.min()} and {df.d.max()} |", "",
+          "Alpaca holds no bar before 2016-01-04, although bars were asked for from 2015-01-01.", ""]
     L += ["Companies whose bars end before the last session, by last year of trading:", "",
           "| Last year | Companies |", "|---|---|"]
     for y, n in sorted(Counter(d[:4] for d in gone["last"]).items()):
         L.append(f"| {y} | {n:,} |")
-    L += ["", "Pieces dropped because two or more companies claim them, by ticker (pieces, companies claiming):", ""]
+    L += ["", "Pieces still dropped because two or more companies claim them, by ticker (pieces, companies claiming):", ""]
     tc = defaultdict(lambda: [0, set()])
     for sym, a, z, who in rec["two_claims"]:
         tc[sym][0] += 1; tc[sym][1] |= set(who)

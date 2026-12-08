@@ -162,6 +162,41 @@ def test_reused_ticker_goes_to_two_companies_and_unclaimed_or_doubly_claimed_pie
     assert set(df[df.cik == 0].sym) == {"SPY"}
 
 
+def test_company_in_the_current_ticker_file_wins_over_candidates():
+    ses = _sessions("2016-01-04", "2024-12-31")
+    split = {"SPY": _bars(ses), "F": _bars(ses)}
+    comp = {"1": dict(ticker="F", source="current", filed=["2016-02-01", "2024-10-01"]),
+            "2": dict(ticker="F", source="candidate", filed=["2017-05-01", "2019-05-01"]),     # an agent's file names
+            "3": dict(ticker="F", source="candidate", filed=["2021-05-01"])}
+    df, rec = B.assemble(split, split, comp)
+    assert set(df.cik) == {0, 1} and rec["two_claims"] == [] and rec["merged"] == {} and len(rec["current_wins"]) == 1
+
+
+def test_earlier_sec_number_of_the_same_company_is_merged_and_others_are_not():
+    info = {1: dict(source="current", filed=[o("2019-05-08"), o("2024-11-01")]),
+            2: dict(source="candidate", filed=[o("2016-02-01"), o("2019-02-05")]),              # the old registrant
+            3: dict(source="candidate", filed=[o("2016-02-01"), o("2021-02-05")]),              # overlaps: not a predecessor
+            4: dict(source="candidate", filed=[o("2014-02-01"), o("2016-01-20")]),              # before 2, and close to it
+            5: dict(source="candidate", filed=[o("2014-02-01"), o("2015-01-20")])}              # more than 200 days before 2
+    assert B.resolve([1, 2, 3], info) == (1, [2], "current")
+    assert B.resolve([1, 2, 4], info) == (1, [2, 4], "current")
+    assert B.resolve([1, 2, 5], info) == (1, [2], "current")
+    assert B.resolve([1, 3], info) == (1, [], "current")
+    assert B.resolve([4, 2], info) == (2, [4], "chain")                                          # no current company: one after the other
+    assert B.resolve([2, 3], info) is None and B.resolve([5, 2], info) is None                   # overlap, or too far apart: dropped
+    two = dict(info); two[3] = dict(source="current", filed=info[3]["filed"])
+    assert B.resolve([1, 3], two) is None
+
+
+def test_figures_of_an_earlier_sec_number_are_pooled_as_first_reported():
+    old = doc(sales=[fact("2018-10-01", "2018-12-31", 90e6, "2019-02-05")])
+    new = doc(sales=[fact("2018-10-01", "2018-12-31", 88e6, "2020-02-05"),                       # shown again a year later, restated
+                     fact("2019-10-01", "2019-12-31", 120e6, "2020-02-05")])
+    t = B.quarter_table(new, old)
+    assert t["sales"] == [(90e6, o("2019-02-05")), (120e6, o("2020-02-05"))]
+    assert B.quarter_table(new)["sales"][0] == (88e6, o("2020-02-05"))
+
+
 def test_claim_reaches_200_days_before_and_after_the_piece():
     a, z = o("2020-01-02"), o("2020-12-31")
     assert B.claimants(a, z, {1: [a - 200], 2: [z + 200], 3: [a - 201], 4: [z + 201], 5: [a + 30]}) == [1, 2, 5]
