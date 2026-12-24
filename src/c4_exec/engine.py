@@ -523,6 +523,31 @@ class PositionEngine:
                 decision_id=decision_id))
         return promoted
 
+    @staticmethod
+    def _due_before_close(now_et: datetime, hhmm: str, configured_et: str) -> bool:
+        """Early-close aware 'has the configured ET time arrived'.
+
+        True once the ET clock reaches configured_et (unchanged normal-day
+        behavior), OR once the time left before the ACTUAL NYSE close is no
+        more than the lead the configured time has before a normal 16:00 ET
+        close. So 15:50 means 10 minutes before the close: 15:50 ET on a
+        normal day, 12:50 ET on a 13:00 ET early close (2026-12-24). A
+        configured time at or after 16:00 never fires on the close rule."""
+        if hhmm >= configured_et:
+            return True
+        try:
+            ch, cm = map(int, str(configured_et).split(":")[:2])
+        except ValueError:
+            return False
+        lead_secs = (16 * 60 - (ch * 60 + cm)) * 60
+        if lead_secs <= 0:
+            return False
+        from a3_risk.service import session_close_at
+        close = session_close_at(now_et)
+        if close is None:
+            return False
+        return (close - now_et).total_seconds() <= lead_secs
+
     # --------------------------------------------------------------- force-flat
     async def force_flat_pass(self) -> list[str]:
         """v0.12.1 — the scalp lane's hard no-overnight rule. Any open
@@ -538,7 +563,9 @@ class PositionEngine:
             policy = pos["exit_policy"]
             if policy.get("overnight_hold") != "force_flat":
                 continue
-            if hhmm < str(policy.get("force_flat_time_et", "15:50")):
+            if not self._due_before_close(
+                    now_et, hhmm,
+                    str(policy.get("force_flat_time_et", "15:50"))):
                 continue
             mark = float(pos.get("last_price") or pos["avg_entry"])
             # v0.13: flat means SELL under the mark for a long, BUY over it
