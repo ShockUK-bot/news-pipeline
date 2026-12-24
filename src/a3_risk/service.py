@@ -184,6 +184,15 @@ def minutes_to_close(now: datetime) -> Optional[int]:
     return int((win[1] - now).total_seconds() // 60)
 
 
+def session_close_at(now: datetime) -> Optional[datetime]:
+    """NYSE close timestamp for now's calendar day (early closes included),
+    or None when the NYSE is closed that day. Shares the schedule cache
+    with minutes_to_close."""
+    minutes_to_close(now)            # populates _schedule_cache for the day
+    win = _schedule_cache.get(now.strftime("%Y-%m-%d"))
+    return None if win is None else win[1]
+
+
 async def earnings_next_sessions(ticker: str) -> Optional[int]:
     """v0.10.0: live lookup against news.earnings_calendar (D7 P1 source
     landed). Defensive by contract — any error degrades to None, which

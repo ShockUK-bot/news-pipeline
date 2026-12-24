@@ -374,7 +374,10 @@ async def engine_loop(svc: C4Service, engine, marketdata, stop: asyncio.Event,
                 # v0.12.1: hard no-overnight rule for the scalp lane — runs
                 # every engine pass from 15:45 so a position opened late or a
                 # missed pass still gets flattened before the close.
-                if hhmm >= "15:45":
+                # Early-close days: also start the pass 15 minutes before the
+                # actual close (12:45 ET on a 13:00 close); force_flat_pass
+                # itself decides per policy when the flat time has arrived.
+                if engine._due_before_close(et, hhmm, "15:45"):
                     await engine.force_flat_pass()
                 # v0.14.6: provisional session-close invalidation check at
                 # 15:55 ET (code default, no config knob this release), run
@@ -382,7 +385,7 @@ async def engine_loop(svc: C4Service, engine, marketdata, stop: asyncio.Event,
                 # position gone. Session bar = today's minute bars so far,
                 # close = last price. The 16:01 pass below stays as the
                 # confirmation on the finished bar.
-                if hhmm >= PRECLOSE_INVALIDATION_ET \
+                if engine._due_before_close(et, hhmm, PRECLOSE_INVALIDATION_ET) \
                         and today not in preclose_done:
                     preclose_done.add(today)
 
@@ -401,10 +404,12 @@ async def engine_loop(svc: C4Service, engine, marketdata, stop: asyncio.Event,
                     await engine.preclose_invalidation_pass(
                         _session_so_far, pass_label=PRECLOSE_INVALIDATION_ET)
                 oc = exit_cfg["overnight_rule"]
-                if hhmm >= "15:55" and overnight_done.get(today) == "15:45":
+                if engine._due_before_close(et, hhmm, "15:55") \
+                        and overnight_done.get(today) == "15:45":
                     await engine.overnight_pass(oc, pass_label="15:55")
                     overnight_done[today] = "15:55"
-                elif hhmm >= oc.get("check_time_et", "15:45") \
+                elif engine._due_before_close(
+                        et, hhmm, str(oc.get("check_time_et", "15:45"))) \
                         and today not in overnight_done:
                     await engine.overnight_pass(oc, pass_label="15:45")
                     overnight_done[today] = "15:45"
