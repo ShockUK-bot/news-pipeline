@@ -366,7 +366,7 @@ class C10Service:
         """One scan cycle. Returns number of emissions (for tests)."""
         now_et = self.now_fn().astimezone(ET)
         self._roll_day(now_et.date().isoformat())
-        if not in_scan_window(now_et.strftime("%H:%M"), self.cfg):
+        if not in_scan_window(now_et.strftime("%H:%M"), self.cfg, now_et):
             return 0
 
         controls = await self._controls()
@@ -571,7 +571,7 @@ class C10Service:
         c = self.cfg.get("catalyst_shadow") or {}
         now_et = self.now_fn().astimezone(ET)
         self._roll_day(now_et.date().isoformat())
-        if not in_catalyst_window(now_et.strftime("%H:%M"), self.cfg):
+        if not in_catalyst_window(now_et.strftime("%H:%M"), self.cfg, now_et):
             return 0
         if str(c.get("mode", "shadow")).lower() != "shadow" and not self._live_warned:
             self._live_warned = True

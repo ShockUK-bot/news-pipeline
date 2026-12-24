@@ -19,6 +19,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 # Best-effort ETF/ETN exclusion without a reference-data source: the heavily
@@ -372,13 +373,56 @@ def cooloff_calendar_days(sessions: int) -> int:  # noqa: E302
     return weeks * 7 + rem + (2 if rem else 0)
 
 
-def in_scan_window(now_et_hhmm: str, cfg: dict) -> bool:
-    """Inside the scan window, INCLUDING the v0.24.0 early shadow window."""
+_ET = ZoneInfo("America/New_York")
+
+
+def _nyse_closed_day(now: Optional[datetime]) -> bool:
+    """True when now is given and the NYSE has no session that ET day
+    (holiday or weekend). now=None keeps the legacy clock-only behaviour."""
+    if now is None:
+        return False
+    from a3_risk.service import session_close_at
+    return session_close_at(now.astimezone(_ET)) is None
+
+
+def effective_session_end_et(cfg: dict, now: Optional[datetime] = None) -> Optional[str]:
+    """Scan window end as ET HH:MM, moved with the actual NYSE close.
+
+    session_end_et (15:15) sits a fixed lead before the normal 16:00 ET
+    close (45 minutes). On an early close the window ends the same lead
+    before the ACTUAL close, so 15:15 becomes 12:15 ET on a 13:00 ET close
+    (2026-12-24). Normal days, and callers that pass no now, return
+    session_end_et unchanged. None when the NYSE is closed that day."""
+    end = str(cfg["session_end_et"])
+    if now is None:
+        return end
+    from a3_risk.service import session_close_at
+    close = session_close_at(now.astimezone(_ET))
+    if close is None:
+        return None
+    close_et = close.astimezone(_ET)
+    close_min = close_et.hour * 60 + close_et.minute
+    if close_min >= 16 * 60:
+        return end
+    eh, em = map(int, end.split(":")[:2])
+    lead = max(0, 16 * 60 - (eh * 60 + em))
+    eff = max(0, close_min - lead)
+    return f"{eff // 60:02d}:{eff % 60:02d}"
+
+
+def in_scan_window(now_et_hhmm: str, cfg: dict,
+                   now: Optional[datetime] = None) -> bool:
+    """Inside the scan window, INCLUDING the v0.24.0 early shadow window.
+    With now given, the window is closed on NYSE holidays and ends the
+    configured lead before an early NYSE close."""
+    if _nyse_closed_day(now):
+        return False
     start = cfg["session_start_et"]
     ew = cfg.get("early_window") or {}
     if ew.get("enabled", False):
         start = min(start, str(ew.get("start_et", start)))
-    return start <= now_et_hhmm < cfg["session_end_et"]
+    end = effective_session_end_et(cfg, now) or str(cfg["session_end_et"])
+    return start <= now_et_hhmm < end
 
 
 def in_early_window(now_et_hhmm: str, cfg: dict) -> bool:
@@ -397,10 +441,14 @@ def in_early_window(now_et_hhmm: str, cfg: dict) -> bool:
 # v0.28.0 — catalyst shadow lanes (journal only, never emit)
 # ---------------------------------------------------------------------------
 
-def in_catalyst_window(now_et_hhmm: str, cfg: dict) -> bool:
-    """Inside the catalyst shadow window (default 09:45 to 10:05 ET)."""
+def in_catalyst_window(now_et_hhmm: str, cfg: dict,
+                       now: Optional[datetime] = None) -> bool:
+    """Inside the catalyst shadow window (default 09:45 to 10:05 ET).
+    With now given, closed on NYSE holidays."""
     c = cfg.get("catalyst_shadow") or {}
     if not c.get("enabled", False):
+        return False
+    if _nyse_closed_day(now):
         return False
     return str(c.get("start_et", "09:45")) <= now_et_hhmm < str(c.get("end_et", "10:05"))
 
