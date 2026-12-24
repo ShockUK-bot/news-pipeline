@@ -47,8 +47,10 @@ def test_scanner_config_keeps_v27_10am_half_risk_and_shadow():
     assert eff["risk_per_trade_pct"] == pytest.approx(0.0025)
 
     gate = _cfg("gate.yaml")["gate"]
-    assert gate["scanner"]["lane_shadow"] is True
+    assert gate["scanner"]["lane_shadow"] is False   # 2026-12-23: scanner with the move live on paper
     assert gate["scanner"]["fade_shadow"] is True
+    assert gate["news_long_shadow"] is True
+    assert _cfg("thesis_entry.yaml")["entry"]["max_new_per_day"] == 0
 
 
 # ---- 2. Thesis lane per-ticker stop-out cooldown -----------------------------
