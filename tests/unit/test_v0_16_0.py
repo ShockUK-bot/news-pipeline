@@ -51,7 +51,7 @@ def test_lane_cap_lets_risk_sizing_bind_on_a_large_cap_scalp():
 
 def test_risk_yaml_pins():
     r = yaml.safe_load((ROOT / "config" / "risk.yaml").read_text())
-    assert r["scanner"]["risk_multiplier"] == 1.0
+    assert r["scanner"]["risk_multiplier"] == 0.5  # halved in audit hardening (Proposal 4)
     assert r["scanner"]["max_position_notional_pct"] == 0.30
     assert r["scanner"]["max_concurrent_positions"] == 2
     assert r["capital"]["max_position_notional_pct"] == 0.15, "global cap unchanged"

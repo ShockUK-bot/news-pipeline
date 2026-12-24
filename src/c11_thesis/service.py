@@ -249,6 +249,45 @@ async def recent_forced_exits(days: int) -> set[str]:
         return {r[0] for r in await cur.fetchall()}
 
 
+async def recent_stop_exits(days: int, thesis_only: bool = True) -> dict[str, datetime]:
+    """Per-ticker timestamp of the most recent STOP or CATASTROPHE exit within
+    `days` calendar days (thesis lane by default). Stops repeated re-entries
+    into losing names on dead-cat bounces (RIOT 4x, FRMI 3x, INVX 3x)."""
+    if days <= 0:
+        return {}
+    pool = await get_pool()
+    origin_clause = "AND p.origin = 'thesis'" if thesis_only else ""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            f"""SELECT DISTINCT ON (p.ticker) p.ticker, e.ts
+                FROM journal.exits e JOIN journal.positions p USING (position_id)
+                WHERE e.ts > now() - make_interval(days => %s)
+                  AND e.exit_layer IN ('STOP', 'CATASTROPHE')
+                  {origin_clause}
+                ORDER BY p.ticker, e.ts DESC""",
+            (int(days),))
+        return {r[0]: r[1] for r in await cur.fetchall()}
+
+
+def stop_cooldown_verdict(ticker: str, stop_exits: dict[str, datetime],
+                          now: datetime, cooloff_days: int) -> tuple[bool, dict]:
+    """Pure. (ok, numbers). ok is False when `ticker` had a STOP/CATASTROPHE
+    exit inside `cooloff_days` calendar days."""
+    if cooloff_days <= 0 or ticker not in stop_exits:
+        return True, {}
+    stop_ts = stop_exits[ticker]
+    elapsed_days = (now - stop_ts).total_seconds() / 86400.0
+    if elapsed_days < float(cooloff_days):
+        return False, {
+            "stop_exit_ts": stop_ts.isoformat(),
+            "stop_cooloff_days": int(cooloff_days),
+            "days_since_stop": round(elapsed_days, 2),
+            "reason": (f"stop exit {elapsed_days:.1f}d ago "
+                       f"(< {int(cooloff_days)}d cooldown)"),
+        }
+    return True, {}
+
+
 def review_exit_due(verdicts: list[dict], n: int) -> bool:
     """v0.14.11 — the A6-to-C11 bridge (baseline: models propose, code
     disposes). `verdicts` are the newest-first `new_value` dicts of the
@@ -503,6 +542,9 @@ async def run_thesis_entries(cfg: dict, profiles: dict,
     held = {p["ticker"] for p in positions}
     pending = await pending_thesis_intents()
     cooloff = await recent_forced_exits(int(ecfg.get("reentry_cooloff_days", 5)))
+    stop_cooloff_days = int(ecfg.get("stop_cooloff_days", 0) or 0)
+    stop_exits = await recent_stop_exits(
+        stop_cooloff_days, bool(ecfg.get("stop_cooloff_thesis_only", True)))
     rcfg = ecfg.get("reentry") or {}
     levels = await forced_exit_levels(int(rcfg.get("lookback_days", 30))) if rcfg.get("enabled", True) else {}
     open_thesis_count = len(thesis_pos)
@@ -542,6 +584,12 @@ async def run_thesis_entries(cfg: dict, profiles: dict,
                 skip_reason = "COOLOFF"
                 numbers = {"reason": f"forced exit within "
                                      f"{ecfg.get('reentry_cooloff_days', 5)} days"}
+            else:
+                stop_ok, stop_n = stop_cooldown_verdict(
+                    ticker, stop_exits, now, stop_cooloff_days)
+                if not stop_ok:
+                    skip_reason = "STOP_COOLOFF"
+                    numbers = stop_n
             try:
                 if skip_reason:
                     raise _Skip()

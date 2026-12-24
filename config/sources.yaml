@@ -171,6 +171,7 @@ rss:
       tags: ["halt", "market-structure"]
       adapter: "nasdaq_halts"
       symbol_fields: ["ndaq_issuesymbol"]
+      poll_interval_secs: 180   # 2026-12-23: ease Nasdaq WAF 403 pressure vs 60s default
       # deliberately no require_items: a genuinely halt-free session is
       # normal and must not look like a broken feed.
       # deliberately no stale_after_hours: quiet is the good outcome here.
@@ -216,5 +217,7 @@ rss:
       url: "https://www.eia.gov/rss/todayinenergy.xml"
       tier: 2
       tags: ["macro", "energy"]
+      enabled: false           # 2026-12-23: disabled due to persistent HTTP 403 (~6,450 errors
+                               # in 21d, silent since 2026-12-18). ROLLBACK: true (restart c1-ingestion).
       require_items: true
       stale_after_hours: 168   # daily on weekdays; ditto

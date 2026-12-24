@@ -27,6 +27,11 @@ entry:
                                # (any lane) inside this many calendar days.
                                # INVX was re-bought the morning after its
                                # stop out (2026-09-16/17). 0 = off.
+  stop_cooloff_days: 10        # 2026-12-23: per-ticker cooldown (calendar days) after
+                               # a STOP or CATASTROPHE exit on the thesis lane. Stops
+                               # dead-cat-bounce re-entries (RIOT 4x, FRMI 3x, INVX 3x).
+                               # 0 = off. ROLLBACK: 0.
+  stop_cooloff_thesis_only: true
   min_confidence: 0.5          # ACTIVE, direction='up' theses only
   min_evidence: 0              # 0 = anchor-only theses may trade (operator
                                # chose to start immediately; raise to demand

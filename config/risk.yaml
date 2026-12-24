@@ -23,10 +23,11 @@ capital:
 news:                                # v0.27.0 (2026-11-02): news-lane sizing policy
   long_risk_multiplier: 0.5          # news LONGS at half the risk budget while the EDGAR-only lane builds its sample
   short_dilution_risk_multiplier: 0.5  # v0.29.0: dilution shorts (gate lane news_short_dilution) at half risk
-scanner:                             # v0.12.1 — scanner-origin sizing policy
-  risk_multiplier: 1.0               # v0.16.0 (2026-09-17): was 0.5. 17 closed
-                                     # scanner trades, 11 winners, +1,378; the
-                                     # operator lifted it early. ROLLBACK: 0.5.
+scanner:                             # v0.12.1 - scanner-origin sizing policy
+  risk_multiplier: 0.5               # 2026-12-23 (A9 Proposal 4 / audit hardening):
+                                     # halved from 1.0 to 0.5 (0.25% risk per trade)
+                                     # until scanner proves a positive 3-4 week run
+                                     # after un-shadowing. ROLLBACK: 1.0 (restart a3-risk).
   max_position_notional_pct: 0.30    # v0.16.0: lane cap replacing the global
                                      # 15% for scanner entries. The 15% cap bound
                                      # on 15 of 17 trades (2 ATR(5m) on a large

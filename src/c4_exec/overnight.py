@@ -33,6 +33,9 @@ def overnight_decision(unrealized_r: float, session_age: int,
         return "HOLD", "unrealized_R_threshold"
     if session_age < int(cfg["young_max_age_sessions"]) and \
             realized_fraction < float(cfg["young_max_realized_fraction"]):
+        young_min = cfg.get("young_min_unrealized_R")
+        if young_min is not None and unrealized_r < float(young_min):
+            return "EXIT", "young_loser"
         return "HOLD", "young_position"
     return "EXIT", "stale_flat"
 
