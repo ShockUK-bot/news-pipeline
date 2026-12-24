@@ -44,6 +44,10 @@ class SizingInputs:
     max_trades_per_day: int = 5
     # session
     minutes_to_close: Optional[int] = None    # None off-hours (entries blocked upstream)
+    # True when the live service evaluated the entry outside the NYSE session
+    # (pre-open, post-close incl. early closes, holidays). Default False so
+    # pure unit tests that omit minutes_to_close are unaffected.
+    market_closed: bool = False
     # deferred-nullable context (D7)
     earnings_next_sessions: Optional[int] = None   # sessions until earnings; None unknown
     sector: Optional[str] = None
@@ -110,6 +114,9 @@ def hard_gates(inp: SizingInputs, limits_cfg: dict, profile: dict,
     if inp.minutes_to_close is not None and \
             inp.minutes_to_close <= limits_cfg["entry_blackout_final_min"]:
         n["minutes_to_close"] = inp.minutes_to_close
+        return SizingResult("VETO", "ENTRY_BLACKOUT", numbers=n), n, flags
+    if inp.market_closed:
+        n["market_closed"] = True
         return SizingResult("VETO", "ENTRY_BLACKOUT", numbers=n), n, flags
     n["spread_bps"] = inp.spread_bps
     if inp.spread_bps > limits_cfg["spread_max_bps"]:

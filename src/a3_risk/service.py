@@ -489,6 +489,7 @@ class A3Service:
                 "max_trades_per_day",
                 str(self.limits["max_trades_per_day_default"]))),
             minutes_to_close=minutes_to_close(self.now_fn()),
+            market_closed=minutes_to_close(self.now_fn()) is None,
             earnings_next_sessions=await earnings_next_sessions(ticker),
             side=side,
             # v0.19.0: sector from journal.sectors (EDGAR SIC), fetched on a
