@@ -14,11 +14,11 @@ PASS = GateVerdict("PASS", "scanner", None, {"last": 10.0})
 D = date(2026, 12, 3)
 
 
-def test_live_config_shadows_the_whole_scanner_lane():
-    # v0.32.1 had lane_shadow false (with the move trades live). v0.32.3 (2026-12-08, Ian: stop all paper orders):
-    # lane_shadow true again, so no scanner thesis places an order; fade_shadow unchanged
+def test_live_config_trades_the_scanner_lane_with_the_move_only():
+    # v0.32.3 (2026-12-08) shadowed the whole lane. 2026-12-23 (Ian, paper account): lane_shadow false again,
+    # so scanner theses WITH the detected move trade; fade_shadow stays true
     g = yaml.safe_load((ROOT / "config" / "gate.yaml").read_text())["gate"]["scanner"]
-    assert g["lane_shadow"] is True and g["fade_shadow"] is True
+    assert g["lane_shadow"] is False and g["fade_shadow"] is True
 
 
 def test_lane_shadow_vetoes_every_pass_and_nothing_else():
