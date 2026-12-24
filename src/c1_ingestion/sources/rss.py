@@ -439,12 +439,35 @@ def poll_headers(feed: dict, cache: dict) -> dict:
     return headers
 
 
+def active_feeds(feeds: list[dict]) -> list[dict]:
+    """Filter out feeds explicitly marked enabled: false in sources.yaml."""
+    return [f for f in feeds if f.get("enabled", True)]
+
+
+def feed_due(feed: dict, last_poll: datetime | None, now: datetime,
+             default_interval: float) -> bool:
+    """True when a feed is due to be polled under its per-feed or block interval."""
+    if last_poll is None:
+        return True
+    interval = float(feed.get("poll_interval_secs") or default_interval)
+    return (now - last_poll).total_seconds() >= interval
+
+
+def is_html_response(text: str, content_type: str = "") -> bool:
+    """Detect HTML error or WAF challenge pages served with HTTP 200 so they
+    route through feed_health tolerance instead of spamming quarantine."""
+    if "text/html" in (content_type or "").lower():
+        return True
+    head = (text or "").lstrip()[:64].lower()
+    return head.startswith("<!doctype html") or head.startswith("<html")
+
+
 class RssSource:
     def __init__(self, cfg: dict, monitor: GapMonitor):
         self.cfg = dict(cfg)
         self.tier = int(cfg.get("tier", 3))
         self.interval = float(cfg.get("poll_interval_secs", 60))
-        self.feeds = list(cfg.get("feeds", []))
+        self.feeds = active_feeds(list(cfg.get("feeds", [])))
         self.monitor = monitor
         self.user_agent = cfg.get("user_agent") or DEFAULT_USER_AGENT
         self.aggregate_degrade_after = int(cfg.get("aggregate_degrade_after", 2))
@@ -453,6 +476,7 @@ class RssSource:
         self.retries = max(0, int(cfg.get("retries", DEFAULT_RETRIES)))
         self.retry_base = float(cfg.get("retry_base_secs", DEFAULT_RETRY_BASE_SECS))
         self._cache: dict[str, dict] = {}     # feed name -> {etag, last_modified}
+        self._last_poll: dict[str, datetime] = {}
         self._feed_ok: dict[str, bool] = {f["name"]: True for f in self.feeds}
         self._feed_fails: dict[str, int] = {f["name"]: 0 for f in self.feeds}
         self._agg_fail_streak = 0
@@ -467,6 +491,10 @@ class RssSource:
             while True:
                 for feed in self.feeds:
                     name = feed["name"]
+                    cycle_now = utcnow()
+                    if not feed_due(feed, self._last_poll.get(name), cycle_now, self.interval):
+                        continue
+                    self._last_poll[name] = cycle_now
                     try:
                         stale = await self._poll_with_retries(client, feed)
                         if not self._feed_ok.get(name, True):
@@ -540,6 +568,9 @@ class RssSource:
             self.monitor.mark_activity()
             return None
         resp.raise_for_status()
+
+        if is_html_response(resp.text, resp.headers.get("Content-Type", "")):
+            raise FeedContentError("non-XML HTML response (likely WAF challenge)")
 
         parsed = feedparser.parse(resp.text)
         if parsed.bozo and not parsed.entries:

@@ -59,4 +59,7 @@ overnight_rule:                      # D1 thresholds
   hold_min_unrealized_R: 0.3
   young_max_age_sessions: 1
   young_max_realized_fraction: 0.5
+  young_min_unrealized_R: 0.0        # 2026-12-23: do not hold underwater Day-0 positions
+                                     # overnight as young_position (Benzinga OVERNIGHT bleed).
+                                     # ROLLBACK: remove line or set null (restart c4-exec).
 
